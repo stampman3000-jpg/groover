@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "Pushed Hats",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 105},
+    {"offset_ticks": -16, "velocity_pct": 80},
+    {"offset_ticks": -8, "velocity_pct": 99},
+    {"offset_ticks": -15, "velocity_pct": 88},
+    {"offset_ticks": 0, "velocity_pct": 103},
+    {"offset_ticks": -19, "velocity_pct": 79},
+    {"offset_ticks": -9, "velocity_pct": 100},
+    {"offset_ticks": -14, "velocity_pct": 85},
+    {"offset_ticks": 0, "velocity_pct": 105},
+    {"offset_ticks": -16, "velocity_pct": 83},
+    {"offset_ticks": -9, "velocity_pct": 99},
+    {"offset_ticks": -16, "velocity_pct": 86},
+    {"offset_ticks": 0, "velocity_pct": 103},
+    {"offset_ticks": -22, "velocity_pct": 80},
+    {"offset_ticks": -8, "velocity_pct": 102},
+    {"offset_ticks": -14, "velocity_pct": 87}
+  ]
+}

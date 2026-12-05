@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "Straight Humanised",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 105},
+    {"offset_ticks": 5, "velocity_pct": 91},
+    {"offset_ticks": -4, "velocity_pct": 100},
+    {"offset_ticks": 9, "velocity_pct": 94},
+    {"offset_ticks": 3, "velocity_pct": 105},
+    {"offset_ticks": -6, "velocity_pct": 91},
+    {"offset_ticks": 4, "velocity_pct": 99},
+    {"offset_ticks": 7, "velocity_pct": 95},
+    {"offset_ticks": 0, "velocity_pct": 104},
+    {"offset_ticks": 4, "velocity_pct": 93},
+    {"offset_ticks": -5, "velocity_pct": 100},
+    {"offset_ticks": 11, "velocity_pct": 92},
+    {"offset_ticks": 4, "velocity_pct": 106},
+    {"offset_ticks": -7, "velocity_pct": 91},
+    {"offset_ticks": 6, "velocity_pct": 100},
+    {"offset_ticks": 8, "velocity_pct": 96}
+  ]
+}

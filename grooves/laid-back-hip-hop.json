@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "Laid-Back Hip-Hop",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 108},
+    {"offset_ticks": 28, "velocity_pct": 82},
+    {"offset_ticks": 13, "velocity_pct": 96},
+    {"offset_ticks": 32, "velocity_pct": 85},
+    {"offset_ticks": 31, "velocity_pct": 109},
+    {"offset_ticks": 45, "velocity_pct": 82},
+    {"offset_ticks": 12, "velocity_pct": 94},
+    {"offset_ticks": 42, "velocity_pct": 81},
+    {"offset_ticks": 6, "velocity_pct": 104},
+    {"offset_ticks": 26, "velocity_pct": 84},
+    {"offset_ticks": 12, "velocity_pct": 93},
+    {"offset_ticks": 35, "velocity_pct": 87},
+    {"offset_ticks": 38, "velocity_pct": 111},
+    {"offset_ticks": 43, "velocity_pct": 80},
+    {"offset_ticks": 16, "velocity_pct": 93},
+    {"offset_ticks": 34, "velocity_pct": 84}
+  ]
+}

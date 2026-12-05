@@ -1,0 +1,73 @@
+#ifndef MPC_GROOVE_H
+#define MPC_GROOVE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+    GROOVE_PPQ = 960,
+    GROOVE_TICKS_PER_BAR = 4 * GROOVE_PPQ,
+    GROOVE_MAX_SLOTS = 4 * 32,
+    GROOVE_MAX_FACTOR = 400
+};
+
+typedef struct {
+    int32_t offset_ticks;
+    uint16_t velocity_pct;
+    uint16_t length_pct;
+} GrooveSlot;
+
+typedef struct {
+    unsigned bars;        /* 1, 2 or 4 bars of 4/4 */
+    unsigned resolution;  /* 8, 16 or 32 slots per bar */
+    GrooveSlot slots[GROOVE_MAX_SLOTS];
+} GrooveTemplate;
+
+typedef struct {
+    int32_t tick;
+    int32_t length;
+    uint8_t pitch;
+    uint8_t velocity;
+    uint8_t probability;
+} GrooveNote;
+
+typedef struct {
+    uint16_t amount_pct;       /* 0 to 200 */
+    uint8_t keep_feel;         /* layer offset on the original start */
+    uint8_t separate_drums;    /* no overlapping notes of the same pitch */
+} GrooveOptions;
+
+typedef enum {
+    GROOVE_OK = 0,
+    GROOVE_BAD_TEMPLATE,
+    GROOVE_BAD_OPTIONS,
+    GROOVE_BAD_NOTES,
+    GROOVE_NO_ROOM
+} GrooveResult;
+
+typedef struct {
+    const char *id;
+    const char *name;
+    GrooveTemplate pattern;
+} GroovePreset;
+
+/* Provided by the compiled preset table. groove.c also builds on its own. */
+extern const GroovePreset groove_presets[];
+extern const size_t groove_preset_count;
+
+/* Edit notes in place, in nondecreasing tick order. Ties stay in input order.
+ * The note count, pitches and probabilities are preserved. At 0% there are
+ * no edits. Positive amounts keep note ends inside the clip. A non-OK result
+ * leaves all notes unchanged. No heap allocation. */
+GrooveResult groove_apply(GrooveNote *notes, size_t count, int32_t clip_ticks,
+                          const GrooveTemplate *pattern, GrooveOptions options);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

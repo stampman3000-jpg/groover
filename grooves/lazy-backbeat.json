@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "Lazy Backbeat",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 103},
+    {"offset_ticks": 2, "velocity_pct": 94},
+    {"offset_ticks": -3, "velocity_pct": 100},
+    {"offset_ticks": 2, "velocity_pct": 94},
+    {"offset_ticks": 34, "velocity_pct": 108},
+    {"offset_ticks": 4, "velocity_pct": 94},
+    {"offset_ticks": 0, "velocity_pct": 99},
+    {"offset_ticks": -4, "velocity_pct": 93},
+    {"offset_ticks": 0, "velocity_pct": 101},
+    {"offset_ticks": 4, "velocity_pct": 94},
+    {"offset_ticks": -2, "velocity_pct": 101},
+    {"offset_ticks": 0, "velocity_pct": 93},
+    {"offset_ticks": 38, "velocity_pct": 110},
+    {"offset_ticks": 3, "velocity_pct": 94},
+    {"offset_ticks": -1, "velocity_pct": 100},
+    {"offset_ticks": -4, "velocity_pct": 95}
+  ]
+}

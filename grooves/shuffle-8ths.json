@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Shuffle Eighths",
+  "bars": 1,
+  "resolution": 8,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 105},
+    {"offset_ticks": 160, "velocity_pct": 91},
+    {"offset_ticks": 0, "velocity_pct": 105},
+    {"offset_ticks": 160, "velocity_pct": 91},
+    {"offset_ticks": 0, "velocity_pct": 105},
+    {"offset_ticks": 160, "velocity_pct": 91},
+    {"offset_ticks": 0, "velocity_pct": 105},
+    {"offset_ticks": 160, "velocity_pct": 91}
+  ]
+}
