@@ -1,10 +1,10 @@
-# Groover 1.1.0 candidate
+# Groover 1.1.0
 
-Groover gives MPC note clips a reusable feel. Drag the hats a little late, push a backbeat, or borrow the timing and accents from a drum loop. Pick a preset or load your own groove in the MPC insert, then audition the edit and undo it with two taps.
+Groover bakes groove templates into your MPC note clips. Pick a groove, tap Apply, and it rewrites the notes on your chosen track through the free [Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge/releases/latest) addin (required); Undo restores them. It is not a realtime groove effect.
 
-> **Groover needs the free [MPC Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge/releases/latest) addin (1.4.0 or later).** Groover asks Clip Bridge to rewrite your clips, so install Clip Bridge first. Without it, Groover can browse grooves but can't apply them.
+> **Groover needs the free [MPC Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge/releases/latest) addin (1.4.0 or later)** and a rooted MPC. Groover asks Clip Bridge to rewrite your clips, so install Clip Bridge first. Without it, Groover can browse grooves but can't apply them.
 
-Groover runs on a rooted MPC. The first listen test targets a Gen 1 MPC One on MPC OS 3.10.1.12.
+The first listen test targets a Gen 1 MPC One on MPC OS 3.10.1.12.
 
 ## Install Clip Bridge first
 
@@ -12,7 +12,7 @@ Groover edits note clips through **MPC Clip Bridge 1.4.0+** (`/run/mpc-ext.sock`
 
 ## Play with a groove on the MPC
 
-1. Unzip the candidate for your device (`Groover-1.1.0-candidate-mpc-<arch>.zip`). Copy the whole `Stampman3000 - VST - Groover` folder into `VST2 Plugins` at the root of the drive. Use armv7 for the original MPC One and aarch64 for Gen 2.
+1. Unzip the archive for your device (`Groover-1.1.0-mpc-armv7.zip` for Gen 1, `Groover-1.1.0-mpc-aarch64.zip` for Gen 2). Copy the whole `Stampman3000 - VST - Groover` folder from `portable/` into `VST2 Plugins` at the root of the drive. Use armv7 for the original MPC One and aarch64 for Gen 2.
 2. Open a scratch project with a drum pattern. Add Groover as an insert. Pick a **Category** (`Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`, `Other/User`, plus any subfolders you create in `Groover/`) and then a **Groove** within it (for example **Swing 58%**). Q-Links are arranged in four spatially aligned columns:
    - **Col 1**: Category, Groove, Rescan
    - **Col 2**: Amount, Velocity, Quantize, Base
@@ -141,3 +141,5 @@ The factory list is grouped in that order. It keeps the original 11 presets, add
 `make test OPEN_MPC=../open-mpc` runs the C engine, WAV, CLI, and actual VST2 entry point tests. The socket tests run offline against a fake bridge. With the bridge sources present, Make builds the real `mpc-clip-ctl` and runs the bridge protocol tests. The test-only client covers the standalone case. `make droplet-test` executes the native app's extraction path with a sample WAV and a scratch folder, then verifies the bundle signature.
 
 See the [plugin design](docs/PLUGIN-PLAN.md) for the UI, worker, and live capture plan, and [NOTICE](NOTICE) for Groove MIDI Dataset (CC BY 4.0) attribution. Groover is under the [MIT licence](LICENSE). The C++ code uses [JSON for Modern C++ 3.12.0](third_party/nlohmann/LICENSE.MIT). The plugin builds against the [MIT Open MPC wrapper](vst/OPEN-MPC-LICENSE.txt).
+
+☕ If this saves you time, you can [buy me a coffee](https://paypal.me/johnnybarter1).
