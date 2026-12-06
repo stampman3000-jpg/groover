@@ -696,36 +696,11 @@ ImportedGroove read_agr_groove(const fs::path &file) {
     return {{file, clean_stem(file), "other", tpl, "Ableton AGR", ""}, ""};
 }
 
-ImportedGroove extract_wav_groove(const fs::path &wav_file, double host_bpm) {
-    fs::path cache = wav_file;
-    cache.replace_extension(".json");
-    fs::path sidecar = wav_file;
-    sidecar.replace_extension(".bpm");
-
-    // Reuse cached JSON if it is newer than both the WAV and any .bpm sidecar
-    std::error_code ec;
-    if (fs::is_regular_file(cache, ec)) {
-        const auto cache_time = fs::last_write_time(cache, ec);
-        const auto wav_time = fs::last_write_time(wav_file, ec);
-        bool fresh = !ec && cache_time >= wav_time;
-        if (fresh && fs::is_regular_file(sidecar, ec)) {
-            const auto bpm_time = fs::last_write_time(sidecar, ec);
-            fresh = !ec && cache_time >= bpm_time;
-        }
-        if (fresh) {
-            try {
-                auto g = read_groove(cache);
-                std::string warn;
-                const Json j = read_json(cache, 256 * 1024);
-                if (j.contains("warning") && j["warning"].is_string())
-                    warn = j["warning"].get<std::string>();
-                return {std::move(g), std::move(warn)};
-            } catch (const std::exception &) {
-                // Corrupt cache — fall through and re-extract
-            }
-        }
-    }
-
+WavExtractReport extract_wav_groove_to(const fs::path &wav_file,
+                                       const fs::path &output_json,
+                                       double host_bpm,
+                                       double override_bpm,
+                                       unsigned override_bars) {
     const WavAnalysis wav = analyse_wav_file(wav_file);
     const auto raw_onsets = detect_wav_onsets(wav);
     if (raw_onsets.size() < 2)
@@ -756,17 +731,30 @@ ImportedGroove extract_wav_groove(const fs::path &wav_file, double host_bpm) {
         fail("too few onsets after downbeat");
 
     double bpm = 0.0;
-    unsigned bars = 0;
+    unsigned bars = (override_bars == 1 || override_bars == 2 || override_bars == 4) ? override_bars : 0;
     double confidence = 1.0;
-    const bool has_override = read_bpm_sidecar(wav_file, bpm, bars);
+    bool has_override = (override_bpm >= 30.0 && override_bpm <= 300.0);
+    if (has_override) {
+        bpm = override_bpm;
+    } else {
+        unsigned sidecar_bars = 0;
+        has_override = read_bpm_sidecar(wav_file, bpm, sidecar_bars);
+        if (bars == 0 && sidecar_bars != 0)
+            bars = sidecar_bars;
+    }
+
     if (has_override) {
         if (bars == 0) {
-            // Pick best bar count (1, 2, 4) for the given BPM and duration
             const double est_bars = (duration / wav.rate) * (bpm / 240.0);
             if (est_bars >= 3.0) bars = 4;
             else if (est_bars >= 1.5) bars = 2;
             else bars = 1;
         }
+        confidence = grid_score_wav(shifted, wav.rate, bpm, bars, 16);
+    } else if (bars != 0) {
+        bpm = 240.0 * bars * wav.rate / duration;
+        if (bpm < 30.0 || bpm > 300.0)
+            fail("WAV duration outside 30-300 BPM for chosen bar count");
         confidence = grid_score_wav(shifted, wav.rate, bpm, bars, 16);
     } else {
         struct Cand { unsigned bars; double bpm; double score; };
@@ -784,7 +772,6 @@ ImportedGroove extract_wav_groove(const fs::path &wav_file, double host_bpm) {
         for (const auto &c : cands)
             best_score = std::max(best_score, c.score);
 
-        // Resolve ambiguity using host_bpm hint (closest log-ratio among near-top candidates)
         const double hint = (host_bpm >= 40.0 && host_bpm <= 260.0) ? host_bpm : 120.0;
         const Cand *chosen = &cands.front();
         double best_dist = 1e9;
@@ -860,32 +847,104 @@ ImportedGroove extract_wav_groove(const fs::path &wav_file, double host_bpm) {
         warning = wbuf;
     }
 
-    // Cache extracted JSON beside the WAV (best-effort; read-only media won't fail load)
-    try {
-        Json slots_json = Json::array();
-        for (unsigned i = 0; i < slot_count; ++i) {
-            slots_json.push_back({{"offset_ticks", tpl.slots[i].offset_ticks},
-                                  {"velocity_pct", tpl.slots[i].velocity_pct}});
+    if (!output_json.empty()) {
+        try {
+            if (output_json.has_parent_path())
+                fs::create_directories(output_json.parent_path());
+            Json slots_json = Json::array();
+            for (unsigned i = 0; i < slot_count; ++i) {
+                slots_json.push_back({{"offset_ticks", tpl.slots[i].offset_ticks},
+                                      {"velocity_pct", tpl.slots[i].velocity_pct}});
+            }
+            Json cached = {
+                {"version", 1},
+                {"name", name},
+                {"category", "other"},
+                {"source", "WAV extract"},
+                {"bars", bars},
+                {"resolution", 16},
+                {"slots", std::move(slots_json)}
+            };
+            if (!warning.empty())
+                cached["warning"] = warning;
+            std::ofstream out(output_json, std::ios::trunc);
+            if (out)
+                out << cached.dump(2) << '\n';
+        } catch (const std::exception &) {
+            // Ignore cache write failure on read-only media
         }
-        Json cached = {
-            {"version", 1},
-            {"name", name},
-            {"category", "other"},
-            {"source", "WAV extract"},
-            {"bars", bars},
-            {"resolution", 16},
-            {"slots", std::move(slots_json)}
-        };
-        if (!warning.empty())
-            cached["warning"] = warning;
-        std::ofstream out(cache, std::ios::trunc);
-        if (out)
-            out << cached.dump(2) << '\n';
-    } catch (const std::exception &) {
-        // Ignore cache write failure
     }
 
-    return {{wav_file, name, "other", tpl, "WAV extract", ""}, warning};
+    return {{{output_json.empty() ? wav_file : output_json, name, "other", tpl, "WAV extract", ""}, warning},
+            bpm, bars, confidence, drift, output_json};
+}
+
+ImportedGroove extract_wav_groove(const fs::path &wav_file, double host_bpm) {
+    fs::path cache = wav_file;
+    cache.replace_extension(".json");
+    fs::path sidecar = wav_file;
+    sidecar.replace_extension(".bpm");
+
+    // Reuse cached JSON if it is newer than both the WAV and any .bpm sidecar
+    std::error_code ec;
+    if (fs::is_regular_file(cache, ec)) {
+        const auto cache_time = fs::last_write_time(cache, ec);
+        const auto wav_time = fs::last_write_time(wav_file, ec);
+        bool fresh = !ec && cache_time >= wav_time;
+        if (fresh && fs::is_regular_file(sidecar, ec)) {
+            const auto bpm_time = fs::last_write_time(sidecar, ec);
+            fresh = !ec && cache_time >= bpm_time;
+        }
+        if (fresh) {
+            try {
+                auto g = read_groove(cache);
+                std::string warn;
+                const Json j = read_json(cache, 256 * 1024);
+                if (j.contains("warning") && j["warning"].is_string())
+                    warn = j["warning"].get<std::string>();
+                return {std::move(g), std::move(warn)};
+            } catch (const std::exception &) {
+                // Corrupt cache — fall through and re-extract
+            }
+        }
+    }
+    return extract_wav_groove_to(wav_file, cache, host_bpm, 0.0, 0).imported;
+}
+
+std::vector<fs::path> list_wav_files(const fs::path &directory, bool one_subdir, size_t max_count) {
+    std::vector<fs::path> files;
+    std::error_code ec;
+    if (directory.empty() || !fs::is_directory(directory, ec))
+        return files;
+    auto collect = [&](const fs::path &dir) {
+        for (const auto &entry : fs::directory_iterator(dir, ec)) {
+            if (ec || files.size() >= max_count)
+                break;
+            std::error_code st_ec;
+            if (fs::is_regular_file(entry.symlink_status(st_ec)) && lower_ext(entry.path()) == ".wav")
+                files.push_back(entry.path());
+        }
+    };
+    collect(directory);
+    if (one_subdir && files.size() < max_count) {
+        std::vector<fs::path> subdirs;
+        for (const auto &entry : fs::directory_iterator(directory, ec)) {
+            std::error_code st_ec;
+            if (!ec && fs::is_directory(entry.symlink_status(st_ec))) {
+                const auto name = entry.path().filename().string();
+                if (!name.empty() && name[0] != '.')
+                    subdirs.push_back(entry.path());
+            }
+        }
+        std::sort(subdirs.begin(), subdirs.end());
+        for (const auto &sub : subdirs) {
+            if (files.size() >= max_count)
+                break;
+            collect(sub);
+        }
+    }
+    std::sort(files.begin(), files.end());
+    return files;
 }
 
 UserScanResult scan_user_directory(const fs::path &directory, double host_bpm, size_t max_count) {

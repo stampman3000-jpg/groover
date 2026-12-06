@@ -153,6 +153,56 @@ def faceplate():
     return p.render().convert("RGB")
 
 
+def faceplate_wav():
+    p = Art(SIZE)
+    p.image.paste(grain(SIZE, CHASSIS, 3, 11))
+
+    deck_rect = (12, 12, 1268, 616)
+    mask = Image.new("L", px(SIZE))
+    ImageDraw.Draw(mask).rounded_rectangle(px(deck_rect), 8 * SCALE, fill=255)
+    p.image.paste(grain(SIZE, DECK, 4, 23), mask=mask)
+    p.box(deck_rect, None, "#232933", radius=8)
+    p.line([(20, 13), (1260, 13)], "#2d3440")
+
+    # Header bar
+    p.box((47, 30, 52, 54), CYAN)
+    p.label("GROOVER", 64, 42, 34, INK, track=4.0)
+    p.label("WAV  BREAK  EXTRACTOR", 1233, 42, 17, DIM_INK, track=1.8, align="right", weight="SemiBold")
+    p.line([(47, 70), (1233, 70)], "#232933", 1)
+    p.line([(47, 71), (1233, 71)], "#090b0e", 1)
+
+    # Folder & WAV file OLED wells
+    p.label("FOLDER", 47, 92, 15, DIM_INK, track=2.0, weight="SemiBold")
+    draw_oled_well(p, (47, 108, 415, 172))
+    p.label("WAV FILE", 435, 92, 15, DIM_INK, track=2.0, weight="SemiBold")
+    draw_oled_well(p, (435, 108, 1095, 172))
+    p.label("LIBRARY", 1171, 92, 15, DIM_INK, track=2.0, align="center", weight="SemiBold")
+
+    # Left Panel: Tempo & Bars; Right Panel: Extract Action
+    for rect_box, title, sub in (
+        ((47, 192, 625, 426), "TEMPO & LENGTH", "AUTO OR OVERRIDE"),
+        ((645, 192, 1233, 426), "EXTRACT GROOVE", "SAVES TO GROOVER/"),
+    ):
+        x0, y0, x1, y1 = rect_box
+        p.box((x0, y0 + 2, x1, y1 + 2), "#080a0d", radius=6)
+        p.box(rect_box, PANEL, "#262d38", radius=6)
+        p.box((x0 + 1, y0 + 1, x1 - 1, y0 + 30), PANEL_HEAD, radius=5)
+        p.line([(x0 + 1, y0 + 30), (x1 - 1, y0 + 30)], "#262d38", 1)
+        p.line([(x0 + 6, y0 + 1), (x1 - 6, y0 + 1)], "#313946", 1)
+        p.box((x0 + 14, y0 + 10, x0 + 17, y0 + 21), CYAN)
+        p.label(title, x0 + 26, y0 + 15, 15, INK, track=2.2)
+        p.label(sub, x1 - 16, y0 + 15, 13, DIM_INK, track=1.4, align="right", weight="SemiBold")
+
+    p.label("EXTRACTED TEMPLATE APPEARS UNDER  OTHER/USER", 939, 396, 13, DIM_INK, track=1.2, align="center", weight="SemiBold")
+
+    # Full-width Status / Detail OLED bar (bottom)
+    draw_oled_well(p, (47, 446, 1233, 600))
+    p.box((50, 452, 52, 594), CYAN)
+    p.line([(65, 514), (1216, 514)], "#16202a", 1)
+
+    return p.render().convert("RGB")
+
+
 def render_encoder_strip(frame_size, frames=128):
     """Render a machined dark hardware encoder filmstrip with knurled edge, white indicator, and pale cyan LED ring."""
     s = frame_size
@@ -301,17 +351,18 @@ def finish_skin(folder):
     page = tui["pageData"]
     definitions = page["componentDefinitions"]["localComponentDefinitions"]
     by_type = {definition["key"]: definition["value"] for definition in definitions}
-    deck = by_type[page["tabs"][0]["componentName"]]["componentsData"]
+    decks = [by_type[tab["componentName"]]["componentsData"] for tab in page["tabs"]]
     params = json.loads((HERE / "params.json").read_text(encoding="utf-8"))["params"]
     index = {param["key"]: i for i, param in enumerate(params)}
 
     def controls(key):
         binding = {"key": "Data", "value": f"Parameter {index[key]}"}
-        return [c for c in deck if binding in c["handle remapping"]["map"]]
+        return [c for d in decks for c in d if binding in c["handle remapping"]["map"]]
 
-    # 1. Night-mode hardware faceplate
-    bg_file = deck[0]["componentData"]["data"]["image"]
-    faceplate().save(skin / bg_file)
+    # 1. Night-mode hardware faceplates (Tab 0 = GROOVER, Tab 1 = WAV)
+    faceplate().save(skin / decks[0][0]["componentData"]["data"]["image"])
+    if len(decks) > 1:
+        faceplate_wav().save(skin / decks[1][0]["componentData"]["data"]["image"])
 
     # 2. Machined hardware encoder filmstrips (matching exact pixel dimensions)
     for strip_name in ("sh_knob_r48.png", "sh_knob_r44.png"):
@@ -329,49 +380,52 @@ def finish_skin(folder):
             size = Image.open(pill_path).size
             hardware_led_toggle(size, active).save(pill_path)
 
-    # 4. Sleek stepper arrow buttons
+    # 4. Sleek stepper arrow buttons (both tabs)
     for key, direction in (
         ("category_prev", "prev"), ("category_next", "next"),
         ("groove_prev", "prev"), ("groove_next", "next"),
+        ("wav_folder_prev", "prev"), ("wav_folder_next", "next"),
+        ("wav_file_prev", "prev"), ("wav_file_next", "next"),
     ):
-        found = controls(key)
-        if not found:
-            continue
-        control = found[0]
-        _, _, w, h = rect(control)
-        widget = by_type[control["componentData"]["type"]]
-        button = widget["componentsData"][-1]
-        data = button["componentData"]["data"]
-        hardware_arrow((w, h), direction, False).save(skin / data["offImage"])
-        if data.get("onImage") and data["onImage"] != data["offImage"]:
-            hardware_arrow((w, h), direction, True).save(skin / data["onImage"])
+        for control in controls(key):
+            _, _, w, h = rect(control)
+            widget = by_type[control["componentData"]["type"]]
+            button = widget["componentsData"][-1]
+            data = button["componentData"]["data"]
+            hardware_arrow((w, h), direction, False).save(skin / data["offImage"])
+            if data.get("onImage") and data["onImage"] != data["offImage"]:
+                hardware_arrow((w, h), direction, True).save(skin / data["onImage"])
 
-    # 5. Backlit hardware buttons (APPLY, UNDO, NEW SEED, RESCAN)
+    # 5. Backlit hardware buttons (APPLY, UNDO, NEW SEED, RESCAN, EXTRACT)
     button_styles = {
         "apply": ("APPLY", CYAN_DIM, CYAN, 24, PANEL),
         "undo": ("UNDO", "#4a5462", "#d8e2ec", 24, PANEL),
         "hum_new_seed": ("NEW SEED", CYAN_DIM, CYAN, 15, PANEL),
         "rescan": ("RESCAN", CYAN_DIM, CYAN, 16, DECK),
+        "wav_extract": ("EXTRACT GROOVE", CYAN_DIM, CYAN, 22, PANEL),
     }
     for key, (label_text, led_off, led_on, tsize, bg_col) in button_styles.items():
-        found = controls(key)
-        if not found:
-            continue
-        control = found[0]
-        _, _, w, h = rect(control)
-        widget = by_type[control["componentData"]["type"]]
-        button = widget["componentsData"][-1]
-        data = button["componentData"]["data"]
-        hardware_button((w, h), label_text, led_off, led_on, False, tsize, bg=bg_col).save(skin / data["offImage"])
-        hardware_button((w, h), label_text, led_off, led_on, True, tsize, bg=bg_col).save(skin / data["onImage"])
+        for control in controls(key):
+            _, _, w, h = rect(control)
+            widget = by_type[control["componentData"]["type"]]
+            button = widget["componentsData"][-1]
+            data = button["componentData"]["data"]
+            hardware_button((w, h), label_text, led_off, led_on, False, tsize, bg=bg_col).save(skin / data["offImage"])
+            hardware_button((w, h), label_text, led_off, led_on, True, tsize, bg=bg_col).save(skin / data["onImage"])
 
     # 6. Tighten Q-Link column highlight boxes to frame each spatial group with even padding
     page["tabs"][0]["qlinkBoundsData"] = [
-        "41 102 1198 76",   # Col 1: Category + Groove Template OLED bar
+        "41 102 1198 76",   # Col 1: Category + Groove Template + Rescan
         "63 244 547 174",   # Col 2: Groove panel (Amount, Velocity, Target)
         "654 244 564 174",  # Col 3: Humaniser panel (Timing, Vel %, Seed, Tight Beats)
         "803 464 428 116",  # Col 4: Transport deck (Apply, Undo)
     ]
+    if len(page["tabs"]) > 1:
+        page["tabs"][1]["qlinkBoundsData"] = [
+            "41 102 1198 76",   # Col 1: Folder + WAV File + Rescan
+            "110 244 452 174",  # Col 2: Tempo & Length (BPM, Bars)
+            "773 262 332 116",  # Col 3: Extract Groove button
+        ]
     tui_path.write_text(json.dumps(tui, indent=4) + "\n", encoding="utf-8")
 
     # Keep SDK uiversion at 0.1.0.0

@@ -20,3 +20,16 @@ hum_seed
 hum_new_seed
 hum_tight
 rescan
+wav_folder
+wav_folder_prev
+wav_folder_next
+wav_folder_text
+wav_file
+wav_file_prev
+wav_file_next
+wav_file_text
+wav_bpm
+wav_bars
+wav_extract
+wav_status
+wav_detail

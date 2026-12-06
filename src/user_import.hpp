@@ -17,6 +17,15 @@ struct UserScanResult {
     std::string warning; // first non-empty extraction warning, if any
 };
 
+struct WavExtractReport {
+    ImportedGroove imported;
+    double bpm = 0.0;
+    unsigned bars = 1;
+    double confidence = 0.0;
+    double drift = 0.0;
+    std::filesystem::path saved_json;
+};
+
 // Parse a single Standard MIDI File (.mid/.midi) into a groove template.
 ImportedGroove read_midi_groove(const std::filesystem::path &file);
 
@@ -26,6 +35,19 @@ ImportedGroove read_agr_groove(const std::filesystem::path &file);
 // Extract a groove template from a PCM WAV file using optional host BPM hint
 // and optional <stem>.bpm sidecar override. Writes/reads cached <stem>.json.
 ImportedGroove extract_wav_groove(const std::filesystem::path &wav_file, double host_bpm = 120.0);
+
+// Extract a groove template from a PCM WAV file with explicit optional BPM/bars
+// overrides and write the resulting JSON to output_json.
+WavExtractReport extract_wav_groove_to(const std::filesystem::path &wav_file,
+                                       const std::filesystem::path &output_json,
+                                       double host_bpm = 120.0,
+                                       double override_bpm = 0.0,
+                                       unsigned override_bars = 0);
+
+// List PCM WAV files in a directory (and optionally one level of subdirectories).
+std::vector<std::filesystem::path> list_wav_files(const std::filesystem::path &directory,
+                                                  bool one_subdir = true,
+                                                  size_t max_count = 128);
 
 // Scan a directory for .json, .wav, .mid/.midi, and .agr user grooves.
 UserScanResult scan_user_directory(const std::filesystem::path &directory, double host_bpm = 120.0,

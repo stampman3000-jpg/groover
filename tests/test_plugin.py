@@ -167,7 +167,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(host.fx.contents.params, len(PARAMS))
         self.assertEqual((host.fx.contents.inputs, host.fx.contents.outputs, host.fx.contents.delay), (2, 2, 0))
         chunk = host.save()
-        for key in ("apply", "undo", "hum_new_seed", "rescan"):
+        for key in ("apply", "undo", "hum_new_seed", "rescan", "wav_extract"):
             index = PARAMS[key]
             self.assertEqual(host.dispatch(26, index), 0)
             self.assertEqual(host.dispatch(0x7F01, index), 1)
@@ -331,6 +331,46 @@ class PluginTest(unittest.TestCase):
         other_count = len(category_presets("other"))
         host.set("groove", other_count / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Drive Pocket")
+
+        # WAV tab: browse Recordings/, extract a WAV break with BPM/Bars override, auto-select in Other/User
+        recordings = drive_root / "Recordings"
+        recordings.mkdir()
+        rate = 16000
+        samples = array("h", [0]) * (2 * rate)
+        for step in range(16):
+            shift = int(0.020 * rate) if (step % 2 == 1) else 0
+            hit = step * (rate // 8) + shift
+            for i in range(40):
+                if hit + i < len(samples):
+                    samples[hit + i] = int(26000 * (-1) ** i * (1 - i / 40))
+        with wave.open(str(recordings / "recorder-take.wav"), "wb") as audio:
+            audio.setparams((1, 2, rate, len(samples), "NONE", "not compressed"))
+            audio.writeframes(samples.tobytes())
+
+        host.set("wav_folder", 1 / 3)  # Recordings
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            host.audio()
+            if host.display("wav_file") == "recorder-take.wav":
+                break
+            time.sleep(0.01)
+        self.assertEqual(host.display("wav_folder"), "Recordings")
+        self.assertEqual(host.display("wav_file"), "recorder-take.wav")
+
+        # Set BPM = 120 (param value 120 - 29 = 91) and Bars = 1 Bar (option 1)
+        host.set("wav_bpm", 91 / 271)
+        self.assertEqual(host.display("wav_bpm"), "120 BPM")
+        host.set("wav_bars", 1 / 3)
+        host.tap("wav_extract")
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            host.audio()
+            if host.display("wav_status").startswith("Extracted:"):
+                break
+            time.sleep(0.01)
+        self.assertEqual(host.display("wav_status"), "Extracted: recorder-take")
+        self.assertTrue((drive_groover / "recorder-take.json").is_file())
+        self.assertEqual(host.display("groove"), "recorder-take")
 
     def test_user_wav_mid_agr_import_caching_and_bad_files(self):
         # 1. Synthetic swung 16th drum loop WAV (120 BPM, 1 bar = 2.0s at 16 kHz)
