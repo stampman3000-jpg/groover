@@ -101,7 +101,21 @@ UserGroove read_groove(const fs::path &file) {
                 json_int(slot, "length_pct", 0, GROOVE_MAX_FACTOR) : 100)
         };
     }
-    return {file, name, category, result, source, credit};
+    GrooveBase def_base = GROOVE_BASE_AUTO;
+    if (data.contains("base") && data["base"].is_string()) {
+        const auto b = data["base"].get<std::string>();
+        if (b == "1/4") def_base = GROOVE_BASE_4;
+        else if (b == "1/8") def_base = GROOVE_BASE_8;
+        else if (b == "1/8T") def_base = GROOVE_BASE_8T;
+        else if (b == "1/16") def_base = GROOVE_BASE_16;
+        else if (b == "1/16T") def_base = GROOVE_BASE_16T;
+        else if (b == "1/32") def_base = GROOVE_BASE_32;
+    }
+    int def_quant = -1;
+    if (data.contains("quantize_pct") && data["quantize_pct"].is_number_integer()) {
+        def_quant = static_cast<int>(json_int(data, "quantize_pct", 0, 100));
+    }
+    return {file, name, category, result, source, credit, def_base, def_quant};
 }
 
 std::vector<fs::path> groove_files(const fs::path &directory) {

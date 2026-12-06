@@ -142,13 +142,13 @@ def faceplate():
         p.label(sub, x1 - 16, y0 + 15, 13, DIM_INK, track=1.4, align="right", weight="SemiBold")
 
     # Status / Preview OLED bar (bottom left)
-    draw_oled_well(p, (47, 446, 785, 600))
+    draw_oled_well(p, (47, 446, 665, 600))
     p.box((50, 452, 52, 594), CYAN)
-    p.line([(65, 514), (770, 514)], "#16202a", 1)
+    p.line([(65, 514), (650, 514)], "#16202a", 1)
 
-    # Subtle recessed transport deck behind APPLY / UNDO
-    p.box((801, 446, 1233, 600), PANEL, "#262d38", radius=6)
-    p.line([(807, 447), (1227, 447)], "#313946", 1)
+    # Subtle recessed target + transport deck (bottom right)
+    p.box((681, 446, 1233, 600), PANEL, "#262d38", radius=6)
+    p.line([(687, 447), (1227, 447)], "#313946", 1)
 
     return p.render().convert("RGB")
 
@@ -314,7 +314,7 @@ def finish_skin(folder):
     faceplate().save(skin / bg_file)
 
     # 2. Machined hardware encoder filmstrips (matching exact pixel dimensions)
-    for strip_name in ("sh_knob_r48.png", "sh_knob_r44.png"):
+    for strip_name in ("sh_knob_r48.png", "sh_knob_r44.png", "sh_knob_r42.png"):
         strip_path = skin / strip_name
         if strip_path.is_file():
             orig = Image.open(strip_path)
@@ -367,10 +367,10 @@ def finish_skin(folder):
 
     # 6. Tighten Q-Link column highlight boxes to frame each spatial group with even padding
     page["tabs"][0]["qlinkBoundsData"] = [
-        "41 102 1198 76",   # Col 1: Category + Groove Template OLED bar
-        "63 244 547 174",   # Col 2: Groove panel (Amount, Velocity, Target)
+        "41 102 1198 76",   # Col 1: Category + Groove Template + Rescan
+        "58 244 556 174",   # Col 2: Groove panel (Amount, Velocity, Quantize, Base)
         "654 244 564 174",  # Col 3: Humaniser panel (Timing, Vel %, Seed, Tight Beats)
-        "803 464 428 116",  # Col 4: Transport deck (Apply, Undo)
+        "689 452 536 144",  # Col 4: Target + Transport deck (Target, Apply, Undo)
     ]
     tui_path.write_text(json.dumps(tui, indent=4) + "\n", encoding="utf-8")
 

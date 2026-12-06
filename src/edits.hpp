@@ -11,6 +11,8 @@ struct EditOptions {
     int row = 0;
     uint16_t amount = 100;
     std::optional<unsigned> velocity;
+    GrooveBase base = GROOVE_BASE_AUTO;
+    std::optional<unsigned> quantize;
     bool all = false;
     bool keep_feel = false;
     bool skip_missing = false;

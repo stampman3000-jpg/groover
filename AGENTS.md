@@ -4,12 +4,12 @@ Groover 1.1.0 applies repeating microtiming and velocity templates (plus Gaussia
 
 ## Map
 
-- `src/groove.c` and `src/groove.h` contain the portable, allocation-free timing and Gaussian humaniser engine. Keep tick math at 960 PPQ and preserve the exact 0% behaviour.
+- `src/groove.c` and `src/groove.h` contain the portable, allocation-free timing, Groove Pool (`Base` grid + linear resampling + pre-groove `Quantize`), and Gaussian humaniser engine. Keep tick math at 960 PPQ and preserve the exact 0% behaviour.
 - `grooves/` is the preset source. `tools/build_presets.py` generates the compiled table under `build/` (including optional `category`, defaulting to `Other/User`).
-- `src/cli.cpp` owns CLI arguments and preview output. `src/edits.cpp` owns shared planning (groove followed by optional humaniser), snapshot recovery and readback verification. `src/bridge.cpp` owns the local and SSH transports and epoch-pinned writes.
-- `src/plugin.cpp` owns the VST engine adapter (`groover.so`), dynamic bridge-backed Target list with reorder safety, and worker thread. `src/user_import.cpp` / `src/user_import.hpp` handle background scanning and parsing of up to 512 user `.json`, `.mid`/`.midi`, and Ableton `.agr` grooves (with subfolder grouping prefixes) from `<drive>/Groover/` (with in-plugin `Groover/` and `Groove/` as fallbacks). `vst/` contains the Open MPC config, parameter lock, layout, and `skin_post.py` night-mode hardware skin with aligned 4-column Q-Link bounds. Keep parameter indices and UID stable.
+- `src/cli.cpp` owns CLI arguments and preview output. `src/edits.cpp` owns shared planning (Quantize -> Groove -> Velocity -> Humaniser), snapshot recovery and readback verification. `src/bridge.cpp` owns the local and SSH transports and epoch-pinned writes.
+- `src/plugin.cpp` owns the VST engine adapter (`groover.so`), dynamic bridge-backed Target list with reorder safety, dynamic folder categories (up to 32 subfolders after `Other/User` with safe fallback), and worker thread. `src/user_import.cpp` / `src/user_import.hpp` handle background scanning and parsing of up to 512 user `.json`, `.mid`/`.midi`, and XML Ableton `.agr` grooves from `<drive>/Groover/` (with in-plugin `Groover/` and `Groove/` as fallbacks). `vst/` contains the Open MPC config, parameter lock, layout, and `skin_post.py` night-mode hardware skin with aligned 4-column Q-Link bounds. Keep parameter indices and UID stable.
 - `tools/prepare_wrapper.py` generates the float passthrough wrapper from the checked-out MIT Open MPC SDK. Keep sockets, file access and edit work off the audio and UI paths.
-- `src/groove_extract.py` is the offline PCM WAV extractor. `tests/test_extract.py` generates the audio fixtures.
+- `src/groove_extract.py` is the offline PCM WAV extractor. `tests/test_extract.py` generates the audio fixtures. `tools/groover-agr-convert` is the Mac-only CLI that decodes binary (`AB1E5678`) and XML Ableton `.agr` files into Groover `.json` (never commit third-party `.agr` files or decoded copies).
 - `tools/GrooveExtract.swift` is the native Mac droplet (`Groover Extract.app`). It saves locally to Documents. `TESTING-ON-MPC.md` is the hardware checklist.
 
 ## Test and build

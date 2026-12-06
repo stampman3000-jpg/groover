@@ -53,35 +53,82 @@ static GrooveResult validate_notes(const GrooveNote *notes, size_t count,
     return GROOVE_OK;
 }
 
-static GrooveResult apply(GrooveNote *notes, size_t count, int32_t clip_ticks,
-                          const GrooveTemplate *pattern, GrooveOptions options,
-                          unsigned velocity_pct) {
+static unsigned base_steps_per_bar(GrooveBase base, unsigned native_resolution) {
+    switch (base) {
+        case GROOVE_BASE_4:   return 4;
+        case GROOVE_BASE_8:   return 8;
+        case GROOVE_BASE_8T:  return 12;
+        case GROOVE_BASE_16:  return 16;
+        case GROOVE_BASE_16T: return 24;
+        case GROOVE_BASE_32:  return 32;
+        case GROOVE_BASE_AUTO:
+        default:              return native_resolution;
+    }
+}
+
+static GrooveSlot sample_template_at(const GrooveTemplate *pattern, int64_t step,
+                                     unsigned base_res) {
+    const unsigned native_slots = pattern->bars * pattern->resolution;
+    if (base_res == pattern->resolution) {
+        const unsigned idx = (unsigned)(((step % native_slots) + native_slots) % native_slots);
+        return pattern->slots[idx];
+    }
+    const unsigned base_slots = pattern->bars * base_res;
+    const int64_t wrapped = ((step % base_slots) + base_slots) % base_slots;
+    /* Exact rational position in native slot space: wrapped * native_res / base_res */
+    const int64_t num = wrapped * (int64_t)pattern->resolution;
+    const int64_t den = (int64_t)base_res;
+    const unsigned i0 = (unsigned)((num / den) % native_slots);
+    const int64_t rem = num % den;
+    if (rem == 0)
+        return pattern->slots[i0];
+    const unsigned i1 = (i0 + 1) % native_slots;
+    const GrooveSlot a = pattern->slots[i0];
+    const GrooveSlot b = pattern->slots[i1];
+    GrooveSlot out;
+    int64_t off_num = (int64_t)a.offset_ticks * (den - rem) + (int64_t)b.offset_ticks * rem;
+    out.offset_ticks = (int32_t)((off_num + (off_num < 0 ? -(den / 2) : (den / 2))) / den);
+    out.velocity_pct = (uint16_t)(((int64_t)a.velocity_pct * (den - rem) +
+                                   (int64_t)b.velocity_pct * rem + den / 2) / den);
+    out.length_pct = (uint16_t)(((int64_t)a.length_pct * (den - rem) +
+                                 (int64_t)b.length_pct * rem + den / 2) / den);
+    return out;
+}
+
+static GrooveResult apply_internal(GrooveNote *notes, size_t count, int32_t clip_ticks,
+                                   const GrooveTemplate *pattern, GrooveOptions options,
+                                   unsigned velocity_pct, GrooveBase base, unsigned quantize_pct,
+                                   int use_explicit_quantize) {
     if (!valid_template(pattern))
         return GROOVE_BAD_TEMPLATE;
-    if (clip_ticks <= 0 || options.amount_pct > 200 || (!notes && count))
+    if (clip_ticks <= 0 || options.amount_pct > 200 || quantize_pct > 100 ||
+        base < GROOVE_BASE_AUTO || base > GROOVE_BASE_32 || (!notes && count))
         return GROOVE_BAD_OPTIONS;
 
     unsigned amount = options.amount_pct;
-    int separate = options.separate_drums && amount;
+    int timing_active = (amount > 0) || (use_explicit_quantize && quantize_pct > 0);
+    int separate = options.separate_drums && timing_active;
     GrooveResult result = validate_notes(notes, count, clip_ticks, separate);
-    if (result != GROOVE_OK || (amount == 0 && velocity_pct == 0))
+    if (result != GROOVE_OK || (!timing_active && velocity_pct == 0))
         return result;
 
-    int step_ticks = GROOVE_TICKS_PER_BAR / (int)pattern->resolution;
-    unsigned slot_count = pattern->bars * pattern->resolution;
-    unsigned snap = amount < 100 ? amount : 100;
+    unsigned base_res = base_steps_per_bar(base, pattern->resolution);
+    int step_ticks = GROOVE_TICKS_PER_BAR / (int)base_res;
+    unsigned snap = use_explicit_quantize
+        ? quantize_pct
+        : (options.keep_feel ? 0u : (amount < 100 ? amount : 100u));
     int32_t next_start[128] = {0};
     int32_t previous_tick = 0;
     for (size_t i = 0; i < count; ++i) {
         GrooveNote *note = &notes[i];
         int64_t step = ((int64_t)note->tick + step_ticks / 2) / step_ticks;
-        const GrooveSlot *slot = &pattern->slots[step % slot_count];
-        note->velocity = (uint8_t)clamp(scale(note->velocity, slot->velocity_pct, velocity_pct), 1, 127);
-        if (amount == 0)
+        GrooveSlot slot = sample_template_at(pattern, step, base_res);
+        note->velocity = (uint8_t)clamp(scale(note->velocity, slot.velocity_pct, velocity_pct), 1, 127);
+        if (!timing_active)
             continue;
-        int64_t shift = (int64_t)slot->offset_ticks * amount;
-        if (!options.keep_feel)
-            shift += (step * step_ticks - note->tick) * snap;
+        int64_t shift = (int64_t)slot.offset_ticks * amount;
+        if (snap > 0)
+            shift += (step * step_ticks - note->tick) * (int64_t)snap;
 
         int32_t earliest = previous_tick;
         if (separate && next_start[note->pitch] > earliest)
@@ -89,13 +136,14 @@ static GrooveResult apply(GrooveNote *notes, size_t count, int32_t clip_ticks,
         if (earliest >= clip_ticks)
             earliest = clip_ticks - 1;
         note->tick = clamp(note->tick + round_percent(shift), earliest, clip_ticks - 1);
-        note->length = clamp(scale(note->length, slot->length_pct, amount), 1, clip_ticks);
+        if (amount > 0)
+            note->length = clamp(scale(note->length, slot.length_pct, amount), 1, clip_ticks);
         previous_tick = note->tick;
         if (separate)
             next_start[note->pitch] = note->tick + 1;
     }
 
-    if (amount == 0)
+    if (!timing_active)
         return GROOVE_OK;
 
     /* Make room at the clip end for drum hits that landed on the same tick.
@@ -120,7 +168,8 @@ static GrooveResult apply(GrooveNote *notes, size_t count, int32_t clip_ticks,
 
 GrooveResult groove_apply(GrooveNote *notes, size_t count, int32_t clip_ticks,
                           const GrooveTemplate *pattern, GrooveOptions options) {
-    return apply(notes, count, clip_ticks, pattern, options, options.amount_pct);
+    return apply_internal(notes, count, clip_ticks, pattern, options, options.amount_pct,
+                          GROOVE_BASE_AUTO, 0, 0);
 }
 
 GrooveResult groove_apply_with_velocity(GrooveNote *notes, size_t count, int32_t clip_ticks,
@@ -128,7 +177,17 @@ GrooveResult groove_apply_with_velocity(GrooveNote *notes, size_t count, int32_t
                                         unsigned velocity_pct) {
     if (velocity_pct > 100)
         return GROOVE_BAD_OPTIONS;
-    return apply(notes, count, clip_ticks, pattern, options, velocity_pct);
+    return apply_internal(notes, count, clip_ticks, pattern, options, velocity_pct,
+                          GROOVE_BASE_AUTO, 0, 0);
+}
+
+GrooveResult groove_apply_pool(GrooveNote *notes, size_t count, int32_t clip_ticks,
+                               const GrooveTemplate *pattern, GrooveOptions options,
+                               unsigned velocity_pct, GrooveBase base, unsigned quantize_pct) {
+    if (velocity_pct > 100)
+        return GROOVE_BAD_OPTIONS;
+    return apply_internal(notes, count, clip_ticks, pattern, options, velocity_pct,
+                          base, quantize_pct, 1);
 }
 
 static uint64_t splitmix64(uint64_t *state) {

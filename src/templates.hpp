@@ -13,6 +13,8 @@ struct UserGroove {
     GrooveTemplate pattern;
     std::string source;
     std::string credit;
+    GrooveBase default_base = GROOVE_BASE_AUTO;
+    int default_quantize = -1; /* -1 = unspecified, 0..100 */
 };
 
 UserGroove read_groove(const std::filesystem::path &file);

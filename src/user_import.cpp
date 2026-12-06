@@ -316,14 +316,29 @@ ImportedGroove read_agr_groove(const fs::path &file) {
     if (xml.find("<Ableton") == std::string::npos && xml.find("<MidiNoteEvent") == std::string::npos)
         fail("not an Ableton .agr groove file");
 
-    double timing_amt = 1.0;
-    double velocity_amt = 1.0;
+    double timing_amt = 100.0;
+    double velocity_amt = 100.0;
+    double quant_amt = -1.0;
+    double base_enum = -1.0;
     double loop_end_beats = 0.0;
     find_tag_value(xml, "TimingAmount", timing_amt);
     find_tag_value(xml, "VelocityAmount", velocity_amt);
+    find_tag_value(xml, "QuantizationAmount", quant_amt);
+    find_tag_value(xml, "Base", base_enum);
     find_tag_value(xml, "LoopEnd", loop_end_beats);
+    if (timing_amt > 2.0) timing_amt /= 100.0;
+    if (velocity_amt > 2.0) velocity_amt /= 100.0;
     timing_amt = std::clamp(timing_amt, 0.0, 2.0);
     velocity_amt = std::clamp(velocity_amt, 0.0, 2.0);
+    GrooveBase def_base = GROOVE_BASE_AUTO;
+    const int bi = static_cast<int>(std::lround(base_enum));
+    if (bi == 0) def_base = GROOVE_BASE_4;
+    else if (bi == 1) def_base = GROOVE_BASE_8;
+    else if (bi == 2) def_base = GROOVE_BASE_8T;
+    else if (bi == 3) def_base = GROOVE_BASE_16;
+    else if (bi == 4) def_base = GROOVE_BASE_16T;
+    else if (bi == 5) def_base = GROOVE_BASE_32;
+    int def_quant = (quant_amt >= 0.0) ? static_cast<int>(std::clamp(std::lround(quant_amt), 0l, 100l)) : -1;
 
     std::vector<Hit> hits;
     double max_tick = 0.0;
@@ -360,7 +375,8 @@ ImportedGroove read_agr_groove(const fs::path &file) {
         bars = 1;
 
     GrooveTemplate tpl = build_template_from_hits(hits, bars, 16, timing_amt, velocity_amt);
-    return {{file, clean_stem(file), "other", tpl, "Ableton AGR", ""}, "", file.filename().string()};
+    return {{file, clean_stem(file), "other", tpl, "Ableton AGR", "", def_base, def_quant},
+            "", file.filename().string()};
 }
 
 UserScanResult scan_user_directory(const fs::path &directory, size_t max_count) {
@@ -421,8 +437,6 @@ UserScanResult scan_user_directory(const fs::path &directory, size_t max_count) 
             }
             item.folder = f.folder;
             item.rel_id = f.rel_id;
-            if (!f.folder.empty())
-                item.groove.name = f.folder + ": " + item.groove.name;
             result.grooves.push_back(std::move(item));
         } catch (const std::exception &) {
             ++result.skipped;

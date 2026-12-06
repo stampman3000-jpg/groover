@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Convert Ableton Live .agr groove files (binary AB1E5678 or XML/gzip) to Groover JSON.
+
+This is a Mac/desktop helper tool; do not commit third-party .agr files or decoded
+grooves to the repository. Preserves subfolder structure so output folders can be
+copied directly into <drive>/Groover/ on the MPC (each subfolder becomes a Category).
+"""
+
+import argparse
+import gzip
+import json
+import math
+from pathlib import Path
+import re
+import statistics
+import struct
+import sys
+
+
+PPQ = 960
+TICKS_PER_BAR = 4 * PPQ
+BASE_NAMES = {0: "1/4", 1: "1/8", 2: "1/8T", 3: "1/16", 4: "1/16T", 5: "1/32"}
+
+
+def _infer_bars_and_res(notes, loop_end_beats, base_enum):
+    max_beats = max((t for t, _ in notes), default=4.0)
+    span = loop_end_beats if loop_end_beats >= 2.0 else max_beats
+    if span >= 14.0:
+        bars = 4
+    elif span >= 6.0:
+        bars = 2
+    else:
+        bars = 1
+
+    # Choose native template resolution (8, 16, or 32) matching Base or note density
+    if base_enum == 1:
+        res = 8
+    elif base_enum == 5:
+        res = 32
+    else:
+        res = 16
+        # Check if 32nd-note subdivisions are meaningfully occupied
+        if len(notes) > bars * 18:
+            res = 32
+        elif base_enum is None and len(notes) <= bars * 8:
+            on_eighth = sum(1 for t, _ in notes if abs((t * 2.0) - round(t * 2.0)) < 0.20)
+            if on_eighth == len(notes):
+                res = 8
+    return bars, res
+
+
+def _build_groover_json(name, notes, loop_end_beats, timing_amt, vel_amt, rand_amt, quant_amt, base_enum):
+    if not notes:
+        raise ValueError("no enabled MIDI notes found")
+
+    bars, res = _infer_bars_and_res(notes, loop_end_beats, base_enum)
+    grid_ticks = TICKS_PER_BAR / res
+    slot_count = bars * res
+    bins = [[] for _ in range(slot_count)]
+    vels = [max(1.0, float(v)) for _, v in notes]
+    ref_vel = max(1.0, statistics.median(vels))
+
+    t_scale = timing_amt / 100.0 if timing_amt > 2.0 else timing_amt
+    v_scale = vel_amt / 100.0 if vel_amt > 2.0 else vel_amt
+    t_scale = max(0.0, min(2.0, t_scale))
+    v_scale = max(0.0, min(2.0, v_scale))
+
+    for beats, vel in notes:
+        tick = max(0.0, beats * PPQ)
+        nearest = math.floor(tick / grid_ticks + 0.5)
+        slot = int(nearest % slot_count)
+        bins[slot].append((tick - nearest * grid_ticks, max(1.0, float(vel))))
+
+    max_off = int(grid_ticks // 2) - 1
+    slots = []
+    for bucket in bins:
+        offset, velocity_pct = 0, 100
+        if bucket:
+            wsum = sum(v / ref_vel for _, v in bucket)
+            vsum = sum(off * (v / ref_vel) for off, v in bucket)
+            avg_off = (vsum / wsum if wsum > 0 else 0.0) * t_scale
+            offset = max(-max_off, min(max_off, round(avg_off)))
+            avg_v = sum(v for _, v in bucket) / len(bucket)
+            raw_pct = 100.0 * (avg_v / ref_vel)
+            scaled_pct = 100.0 + (raw_pct - 100.0) * v_scale
+            velocity_pct = max(50, min(150, round(scaled_pct)))
+        slots.append({"offset_ticks": offset, "velocity_pct": velocity_pct})
+
+    doc = {
+        "version": 1,
+        "name": name,
+        "bars": bars,
+        "resolution": res,
+        "source": "Ableton AGR",
+        "slots": slots,
+    }
+    if base_enum in BASE_NAMES:
+        doc["base"] = BASE_NAMES[base_enum]
+    if quant_amt is not None:
+        doc["quantize_pct"] = max(0, min(100, round(quant_amt)))
+    if timing_amt is not None:
+        doc["timing_amount"] = round(timing_amt, 2)
+    if vel_amt is not None:
+        doc["velocity_amount"] = round(vel_amt, 2)
+    if rand_amt is not None:
+        doc["random_amount"] = round(rand_amt, 2)
+    return doc
+
+
+def decode_xml_agr(raw_bytes, name):
+    xml = raw_bytes.decode("utf-8", errors="replace")
+    if "<Ableton" not in xml and "<MidiNoteEvent" not in xml:
+        raise ValueError("not an Ableton XML groove")
+
+    def tag_val(tag, default=None):
+        m = re.search(rf'<{tag}\s+[^>]*Value="([^"]+)"', xml)
+        return float(m.group(1)) if m else default
+
+    timing_amt = tag_val("TimingAmount", 100.0)
+    vel_amt = tag_val("VelocityAmount", 100.0)
+    rand_amt = tag_val("RandomAmount", 0.0)
+    quant_amt = tag_val("QuantizationAmount", None)
+    base_val = tag_val("Base", None)
+    base_enum = int(round(base_val)) if base_val is not None else None
+    loop_end = tag_val("LoopEnd", 0.0)
+
+    notes = []
+    for m in re.finditer(r"<MidiNoteEvent\b([^>]*)>", xml):
+        attrs = m.group(1)
+        tm = re.search(r'\bTime="([^"]+)"', attrs)
+        if not tm:
+            continue
+        en = re.search(r'\bIsEnabled="([^"]+)"', attrs)
+        if en and en.group(1).lower() == "false":
+            continue
+        beats = float(tm.group(1))
+        vm = re.search(r'\bVelocity="([^"]+)"', attrs)
+        vel = float(vm.group(1)) if vm else 100.0
+        if beats >= -0.5:
+            notes.append((max(0.0, beats), max(1.0, min(127.0, vel))))
+
+    return _build_groover_json(name, notes, loop_end, timing_amt, vel_amt, rand_amt, quant_amt, base_enum)
+
+
+def decode_binary_agr(raw_bytes, name):
+    if len(raw_bytes) < 32 or raw_bytes[:4] != b"\xab\x1e\x56\x78":
+        raise ValueError("not an Ableton binary AB1E5678 groove")
+
+    # Locate MidiClip data object for LoopEnd (double at +45, CurrentEnd at +29)
+    loop_end = 0.0
+    mc = raw_bytes.rfind(b"\x08MidiClip")
+    if mc != -1 and mc + 53 <= len(raw_bytes):
+        cand_end = struct.unpack_from("<d", raw_bytes, mc + 45)[0]
+        if 1.0 <= cand_end <= 256.0 and math.isfinite(cand_end):
+            loop_end = cand_end
+        else:
+            cand_cur = struct.unpack_from("<d", raw_bytes, mc + 29)[0]
+            if 1.0 <= cand_cur <= 256.0 and math.isfinite(cand_cur):
+                loop_end = cand_cur
+
+    # Locate all KeyTrack MidiNoteEvent arrays: <u32 count><00 01>\x0dMidiNoteEvent + N * 25B
+    notes = []
+    pos = 0
+    while True:
+        idx = raw_bytes.find(b"\x00\x01\x0dMidiNoteEvent", pos)
+        if idx == -1:
+            break
+        pos = idx + 1
+        if b"\x08KeyTrack" not in raw_bytes[max(0, idx - 24):idx]:
+            continue
+        if idx < 4:
+            continue
+        count = struct.unpack_from("<I", raw_bytes, idx - 4)[0]
+        off = idx + 16
+        if count == 0 or count > 4096 or off + count * 25 > len(raw_bytes):
+            raise ValueError(f"invalid binary MidiNoteEvent count {count}")
+        for k in range(count):
+            t, d, v, _ov, en = struct.unpack_from("<ddffB", raw_bytes, off + k * 25)
+            if not (-1.0 <= t <= 1024.0 and 0.0 <= d <= 1024.0 and 0.0 <= v <= 128.0 and en in (0, 1)):
+                raise ValueError("out-of-range binary MidiNoteEvent record")
+            if en and t >= -0.5:
+                notes.append((max(0.0, t), max(1.0, min(127.0, v))))
+
+    # Extract trailing Groove fields when present (Quantization u32, QuantAmt f32, TimingAmt f32, RandAmt f32, VelAmt f32)
+    timing_amt, vel_amt, rand_amt, quant_amt, base_enum = 100.0, 100.0, 0.0, None, None
+    if len(raw_bytes) >= 32:
+        q_enum, q_amt, t_amt, r_amt, v_amt = struct.unpack_from("<Iffff", raw_bytes, len(raw_bytes) - 32)
+        if (q_enum <= 5 and all(math.isfinite(x) for x in (q_amt, t_amt, r_amt, v_amt))
+                and 0.0 <= q_amt <= 100.0 and 0.0 <= t_amt <= 100.0
+                and 0.0 <= r_amt <= 100.0 and -100.0 <= v_amt <= 100.0):
+            base_enum = int(q_enum)
+            quant_amt = q_amt
+            timing_amt = t_amt
+            rand_amt = r_amt
+            vel_amt = abs(v_amt)
+
+    return _build_groover_json(name, notes, loop_end, timing_amt, vel_amt, rand_amt, quant_amt, base_enum)
+
+
+def convert_file(src: Path) -> dict:
+    raw = src.read_bytes()
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    name = src.stem.replace("\t", " ").replace("\r", " ").replace("\n", " ").strip() or "Groove"
+    if raw[:4] == b"\xab\x1e\x56\x78":
+        return decode_binary_agr(raw, name)
+    return decode_xml_agr(raw, name)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Convert Ableton .agr grooves (binary or XML) to Groover JSON.")
+    parser.add_argument("source", type=Path, help=".agr file or folder of .agr files")
+    parser.add_argument("-o", "--output", type=Path, help="output .json file or folder (default: beside source)")
+    args = parser.parse_args()
+
+    if args.source.is_file():
+        doc = convert_file(args.source)
+        dest = args.output if args.output else args.source.with_suffix(".json")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        print(f"Converted 1 file -> {dest}")
+        return
+
+    if not args.source.is_dir():
+        sys.exit(f"Source not found: {args.source}")
+
+    converted = skipped = 0
+    for agr in sorted(args.source.rglob("*.agr")):
+        rel = agr.relative_to(args.source).with_suffix(".json")
+        dest = (args.output / rel) if args.output else agr.with_suffix(".json")
+        try:
+            doc = convert_file(agr)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+            converted += 1
+        except Exception as exc:
+            print(f"Skipped {agr}: {exc}", file=sys.stderr)
+            skipped += 1
+    print(f"Converted {converted} grooves, skipped {skipped}")
+
+
+if __name__ == "__main__":
+    main()

@@ -56,6 +56,16 @@ typedef struct {
     GrooveTemplate pattern;
 } GroovePreset;
 
+typedef enum {
+    GROOVE_BASE_AUTO = 0,  /* use template's native resolution */
+    GROOVE_BASE_4    = 1,  /* 1/4   (960 ticks/step) */
+    GROOVE_BASE_8    = 2,  /* 1/8   (480 ticks/step) */
+    GROOVE_BASE_8T   = 3,  /* 1/8T  (320 ticks/step) */
+    GROOVE_BASE_16   = 4,  /* 1/16  (240 ticks/step) */
+    GROOVE_BASE_16T  = 5,  /* 1/16T (160 ticks/step) */
+    GROOVE_BASE_32   = 6   /* 1/32  (120 ticks/step) */
+} GrooveBase;
+
 typedef struct {
     uint16_t timing_ticks;     /* 0 to 60 ticks std dev */
     uint16_t velocity_pct;     /* 0 to 100 % */
@@ -80,6 +90,14 @@ GrooveResult groove_apply(GrooveNote *notes, size_t count, int32_t clip_ticks,
 GrooveResult groove_apply_with_velocity(GrooveNote *notes, size_t count, int32_t clip_ticks,
                                         const GrooveTemplate *pattern, GrooveOptions options,
                                         unsigned velocity_pct);
+
+/* Full groove-pool apply: quantizes notes toward the chosen Base grid by
+ * quantize_pct (0..100%) before adding the scaled template timing/gate offsets
+ * and velocity accents. When Base differs from the template's native grid,
+ * template steps are linearly resampled onto the chosen grid. */
+GrooveResult groove_apply_pool(GrooveNote *notes, size_t count, int32_t clip_ticks,
+                               const GrooveTemplate *pattern, GrooveOptions options,
+                               unsigned velocity_pct, GrooveBase base, unsigned quantize_pct);
 
 /* Apply deterministic Gaussian timing and velocity humanisation in place.
  * Preserves note count, pitches, probabilities, nondecreasing tick order,

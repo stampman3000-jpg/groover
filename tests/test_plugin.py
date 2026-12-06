@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -24,7 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PARAM_DEFS = json.loads((ROOT / "vst" / "params.json").read_text())["params"]
 PARAMS = {param["key"]: i for i, param in enumerate(PARAM_DEFS)}
 GROOVE_MAX = next(param["max"] for param in PARAM_DEFS if param["key"] == "groove")
+CATEGORY_MAX = next(param["max"] for param in PARAM_DEFS if param["key"] == "category")
 TARGET_MAX = next(param["max"] for param in PARAM_DEFS if param["key"] == "target")
+BASE_MAX = next(len(param["options"]) - 1 for param in PARAM_DEFS if param["key"] == "base")
 
 
 def factory_presets():
@@ -242,7 +245,7 @@ class PluginTest(unittest.TestCase):
         # Live tracks: 0=Selected, 1="1: Kit One", 2="3: Keys = Pad" (col 2), 3="5: Empty", 4=All
         host.set("target", 2 / TARGET_MAX)
         self.assertEqual(host.display("target"), "3: Keys = Pad")
-        host.set("category", 0 / 6)  # Swing
+        host.set("category", 0 / CATEGORY_MAX)  # Swing
         swing = next(index for index, path in enumerate(category_presets("swing")) if path.stem == "swing-62")
         host.set("groove", swing / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Swing 62%")
@@ -336,13 +339,31 @@ class PluginTest(unittest.TestCase):
         host.tap("rescan")
         self.wait_status(host, "User grooves: 3 loaded, 1 skipped")
         other_count = len(category_presets("other"))
-        # Sorted by folder (top-level first, then AKAI, then MPC) then name
+        # Loose files stay in Other/User; subfolders become their own sorted categories (7=AKAI, 8=MPC)
+        host.set("category", 6 / CATEGORY_MAX)
+        self.assertEqual(host.display("category"), "Other/User")
         host.set("groove", other_count / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Drive Pocket")
-        host.set("groove", (other_count + 1) / GROOVE_MAX)
-        self.assertEqual(host.display("groove"), "AKAI: Tight 16")
-        host.set("groove", (other_count + 2) / GROOVE_MAX)
-        self.assertEqual(host.display("groove"), "MPC: Swing 16-58")
+
+        host.set("category", 7 / CATEGORY_MAX)
+        self.assertEqual(host.display("category"), "AKAI")
+        host.set("groove", 0)
+        self.assertEqual(host.display("groove"), "Tight 16")
+
+        host.set("category", 8 / CATEGORY_MAX)
+        self.assertEqual(host.display("category"), "MPC")
+        host.set("groove", 0)
+        self.assertEqual(host.display("groove"), "Swing 16-58")
+
+        # Saved project referencing a folder category that later disappears falls back safely to Other/User
+        chunk = host.save()
+        host.close()
+        shutil.rmtree(drive_groover / "MPC")
+        host2 = Host(drive_lib)
+        self.addCleanup(host2.close)
+        self.wait_status(host2, "Ready")
+        host2.load(chunk)
+        self.assertEqual(host2.display("category"), "Other/User")
 
     def test_user_mid_agr_import_and_bad_files(self):
         # 1. Synthetic Standard MIDI File (.mid) with +40 tick offbeat swing at 480 PPQ
@@ -397,12 +418,13 @@ class PluginTest(unittest.TestCase):
         host.set("groove", other_count / GROOVE_MAX)
         host.set("amount", 100 / 200)
         host.set("velocity", 0)
+        host.set("quantize", 1.0)
         host.tap("apply")
         self.wait_status(host, "Tap Apply again")
         host.tap("apply")
         self.wait_status(host, "Applied to 1 clips")
         _, _, notes = self.server.clips[0, 0]
-        # Original note at tick 243 (step 1 = 240) moves to 240 + 40 = 280
+        # Original note at tick 243 quantized to step 1 (240) + 40 = 280
         self.assertEqual(notes[1][0], 280)
 
     def test_category_grouping_and_missing_category_defaults_to_other_user(self):
@@ -428,23 +450,23 @@ class PluginTest(unittest.TestCase):
             ("Swing", "swing"), ("Shuffle", "shuffle"), ("Jazz", "jazz"),
             ("Hip Hop", "hiphop"), ("African", "african"), ("Funk", "funk"), ("Other/User", "other"),
         ]):
-            host.set("category", idx / 6)
+            host.set("category", idx / CATEGORY_MAX)
             self.assertEqual(host.display("category"), label)
             self.assertNotEqual(host.display("groove"), "Empty (0 grooves)")
             self.assertGreater(len(category_presets(key)), 0)
 
         # User Jazz groove appears after factory Jazz presets
-        host.set("category", 2 / 6)  # Jazz
+        host.set("category", 2 / CATEGORY_MAX)  # Jazz
         host.set("groove", len(category_presets("jazz")) / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Blue Note")
 
         # User Funk groove appears after factory Funk presets
-        host.set("category", 5 / 6)  # Funk
+        host.set("category", 5 / CATEGORY_MAX)  # Funk
         host.set("groove", len(category_presets("funk")) / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "JB Pocket")
 
         # Legacy Groove/ fallback groove shows up after factory African presets
-        host.set("category", 4 / 6)  # African
+        host.set("category", 4 / CATEGORY_MAX)  # African
         host.set("groove", len(category_presets("african")) / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Legacy African")
 
@@ -452,11 +474,15 @@ class PluginTest(unittest.TestCase):
         host = self.open()
         before = copy.deepcopy(self.server.clips)
 
-        # Configure Groove (Swing 62 at 100%) + Humaniser (12t, 20%, seed 42, tight on)
-        host.set("category", 0 / 6)  # Swing
+        # Configure Base (1/16) + Quantize (100%) + Groove (Swing 62 at 100%) + Humaniser (12t, 20%, seed 42, tight on)
+        host.set("category", 0 / CATEGORY_MAX)  # Swing
         swing = next(index for index, path in enumerate(category_presets("swing")) if path.stem == "swing-62")
         host.set("groove", swing / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Swing 62%")
+        host.set("base", 4 / BASE_MAX)  # 1/16
+        self.assertEqual(host.display("base"), "1/16")
+        host.set("quantize", 1.0)
+        self.assertEqual(host.display("quantize"), "100")
         host.set("amount", 100 / 200)
         host.set("velocity", 100 / 100)
         host.set("hum_timing", 12 / 60)
@@ -502,6 +528,54 @@ class PluginTest(unittest.TestCase):
         host.tap("apply")
         self.wait_status(host, "the MPC project epoch changed")
         self.assertEqual(self.writes(), [])
+
+    def test_agr_convert_cli_binary_matches_xml(self):
+        # Construct matching synthetic XML and binary (ab1e5678) .agr fixtures
+        src_dir = self.root / "agr_in" / "Style"
+        out_dir = self.root / "agr_out"
+        src_dir.mkdir(parents=True)
+
+        notes = [
+            (step * 0.25 + (30 / 960 if step % 2 == 1 else 0.0), 110.0 if step % 2 == 0 else 85.0)
+            for step in range(16)
+        ]
+
+        # 1. XML .agr (gzipped)
+        xml_notes = "".join(
+            f'<MidiNoteEvent Time="{t:.6f}" Duration="0.125" Velocity="{v:.1f}" IsEnabled="true" />'
+            for t, v in notes
+        )
+        agr_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Ableton><Groove>'
+            '<Base Value="3" /><QuantizationAmount Value="50" />'
+            '<TimingAmount Value="100" /><RandomAmount Value="10" /><VelocityAmount Value="100" />'
+            f'<LoopEnd Value="4" /><MidiClip>{xml_notes}</MidiClip>'
+            '</Groove></Ableton>'
+        ).encode("utf-8")
+        (src_dir / "synthetic_xml.agr").write_bytes(gzip.compress(agr_xml))
+
+        # 2. Binary ab1e5678 .agr with identical MidiClip LoopEnd, MidiNoteEvents, and trailing Groove fields
+        mc_block = b"\x08MidiClip" + b"\x00" * (45 - 9) + struct.pack("<d", 4.0)
+        note_bytes = b"".join(struct.pack("<ddffB", t, 0.125, v, 64.0, 1) for t, v in notes)
+        kt_block = b"\x08KeyTrack" + struct.pack("<I", len(notes)) + b"\x00\x01\x0dMidiNoteEvent" + note_bytes
+        trailing = struct.pack("<Iffff", 3, 50.0, 100.0, 10.0, 100.0) + b"\x00" * 12
+        agr_bin = b"\xab\x1e\x56\x78" + b"\x00" * 12 + mc_block + kt_block + trailing
+        (src_dir / "synthetic_bin.agr").write_bytes(agr_bin)
+
+        res = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "groover-agr-convert"), str(self.root / "agr_in"), "-o", str(out_dir)],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("Converted 2 grooves, skipped 0", res.stdout)
+
+        xml_doc = json.loads((out_dir / "Style" / "synthetic_xml.json").read_text())
+        bin_doc = json.loads((out_dir / "Style" / "synthetic_bin.json").read_text())
+        for key in ("bars", "resolution", "base", "quantize_pct", "timing_amount", "velocity_amount", "random_amount", "slots"):
+            self.assertEqual(bin_doc[key], xml_doc[key])
+        self.assertEqual(bin_doc["base"], "1/16")
+        self.assertEqual(bin_doc["quantize_pct"], 50)
+        self.assertEqual(bin_doc["slots"][1]["offset_ticks"], 30)
 
 
 if __name__ == "__main__":

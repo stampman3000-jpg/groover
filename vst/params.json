@@ -12,7 +12,7 @@
     {"key":"groove_name_text","name":"Groove Name","display":"string","live":true,"automatable":false},
     {"key":"status","name":"Status","display":"string","live":true,"automatable":false},
     {"key":"preview","name":"Preview","display":"string","live":true,"automatable":false},
-    {"key":"category","name":"Category","options":["Swing","Shuffle","Jazz","Hip Hop","African","Funk","Other/User"],"default":6,"qlink_ticks":3,"refresh_display":true,"automatable":false},
+    {"key":"category","name":"Category","min":0,"max":38,"default":6,"display":"int","dynamic_display":true,"nudge_pct":4,"refresh_display":true,"automatable":false},
     {"key":"category_prev","name":"Previous Category","momentary":true,"step_of":"category","step_delta":-1,"automatable":false},
     {"key":"category_next","name":"Next Category","momentary":true,"step_of":"category","step_delta":1,"automatable":false},
     {"key":"category_name_text","name":"Category Name","display":"string","live":true,"automatable":false},
@@ -21,6 +21,8 @@
     {"key":"hum_seed","name":"Seed","min":1,"max":999,"default":1,"display":"int","nudge_gain":3,"automatable":false},
     {"key":"hum_new_seed","name":"New Seed","momentary":true,"refresh_display":true,"automatable":false},
     {"key":"hum_tight","name":"Tight Downbeats","options":["Off","On"],"default":0,"automatable":false},
-    {"key":"rescan","name":"Rescan","momentary":true,"automatable":false}
+    {"key":"rescan","name":"Rescan","momentary":true,"automatable":false},
+    {"key":"base","name":"Base","options":["Auto","1/4","1/8","1/8T","1/16","1/16T","1/32"],"default":0,"qlink_ticks":3,"automatable":false},
+    {"key":"quantize","name":"Quantize","min":0,"max":100,"default":0,"unit":"%","display":"int","automatable":false}
   ]
 }

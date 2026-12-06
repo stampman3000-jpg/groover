@@ -28,8 +28,9 @@ namespace {
 
 constexpr size_t user_limit = 512;
 constexpr int last_fallback_target = 10;
-constexpr int category_count = 7;
-constexpr int state_version = 3;
+constexpr int builtin_category_count = 7;
+constexpr int max_folder_categories = 32;
+constexpr int state_version = 4;
 constexpr auto confirm_delay = 450ms;
 constexpr auto confirm_window = 15s;
 constexpr auto default_preset = "straight-humanised";
@@ -72,17 +73,17 @@ void ensure_drive_readme(const fs::path &dir) {
         if (out) {
             out << "Groover User Grooves\n"
                 << "====================\n\n"
-                << "Drop any of these files into this folder (or subfolders to group them),\n"
-                << "then tap RESCAN in Groover. Your grooves appear under Other/User.\n"
-                << "Subfolder names show as a prefix (e.g. MPC/Swing.mid -> \"MPC: Swing\").\n\n"
-                << "  .json  Groover JSON templates (including from Mac Groover Extract)\n"
+                << "Drop files into this folder (or subfolders), then tap RESCAN in Groover.\n"
+                << "Loose files appear under Other/User. Each subfolder becomes its own\n"
+                << "Category in Groover (up to 32 folders, sorted alphabetically).\n\n"
+                << "  .json  Groover JSON templates (from Mac Groover Extract or groover-agr-convert)\n"
                 << "  .mid   Standard MIDI drum loops\n"
-                << "  .agr   Ableton groove files you own\n";
+                << "  .agr   Ableton XML groove files you own\n";
         }
     }
 }
 
-constexpr const char *category_names[category_count] = {
+constexpr const char *category_names[builtin_category_count] = {
     "Swing", "Shuffle", "Jazz", "Hip Hop", "African", "Funk", "Other/User"
 };
 
@@ -130,6 +131,7 @@ struct UserPreset {
     uint32_t id;
     UserGroove groove;
     std::string folder;
+    int category_idx = 6;
 };
 
 struct LiveTrack {
@@ -143,6 +145,8 @@ struct Preset {
     const char *name;
     int category;
     const GrooveTemplate *pattern;
+    GrooveBase default_base;
+    int default_quantize;
 };
 
 struct Preparation {
@@ -195,6 +199,8 @@ private:
     int category_count_for_locked(int cat) const;
     int category_nth_locked(int cat, int nth) const;
     int category_pos_of_locked(int cat, uint32_t id) const;
+    int total_categories_locked() const;
+    const char *category_name_locked(int cat) const;
     static int default_category();
 
     const fs::path plugin_dir_;
@@ -203,6 +209,7 @@ private:
     const fs::path legacy_directory_;
     mutable std::mutex users_lock_;
     std::vector<UserPreset> users_;
+    std::vector<std::string> folder_categories_;
     std::atomic<bool> library_ready_{false};
     std::atomic<bool> rescan_requested_{false};
     std::atomic<bool> bridge_available_{false};
@@ -210,6 +217,8 @@ private:
     std::atomic<int> category_{default_category()};
     std::atomic<int> amount_{100};
     std::atomic<int> velocity_{100};
+    std::atomic<int> base_{0};
+    std::atomic<int> quantize_{0};
     std::atomic<int> target_{0};
     std::atomic<int> target_max_{last_fallback_target};
     std::mutex tracks_lock_;
@@ -252,15 +261,29 @@ int Plugin::preset_count_locked() const {
     return static_cast<int>(groove_preset_count) + static_cast<int>(users_.size());
 }
 
+int Plugin::total_categories_locked() const {
+    return builtin_category_count + static_cast<int>(folder_categories_.size());
+}
+
+const char *Plugin::category_name_locked(int cat) const {
+    if (cat >= 0 && cat < builtin_category_count)
+        return category_names[cat];
+    const int folder_idx = cat - builtin_category_count;
+    if (folder_idx >= 0 && folder_idx < static_cast<int>(folder_categories_.size()))
+        return folder_categories_[static_cast<size_t>(folder_idx)].c_str();
+    return category_names[6];
+}
+
 Preset Plugin::preset_locked(int index) const {
     const int builtins = static_cast<int>(groove_preset_count);
     if (index < builtins) {
         const auto &factory = groove_presets[index];
-        return {preset_id(factory.id), factory.name, category_index(factory.category), &factory.pattern};
+        return {preset_id(factory.id), factory.name, category_index(factory.category),
+                &factory.pattern, GROOVE_BASE_AUTO, -1};
     }
     const auto &user = users_[index - builtins];
-    return {user.id, user.groove.name.c_str(), category_index(user.groove.category.c_str()),
-            &user.groove.pattern};
+    return {user.id, user.groove.name.c_str(), user.category_idx,
+            &user.groove.pattern, user.groove.default_base, user.groove.default_quantize};
 }
 
 int Plugin::index_of_locked(uint32_t id) const {
@@ -335,37 +358,59 @@ void Plugin::set(const char *key, const char *value) {
         int version, amount, velocity, target;
         int cat = default_category();
         int h_timing = 0, h_vel = 0, h_seed = 1, h_tight = 0;
+        int base_val = 0, quant_val = 0;
         int named_col = -1;
         unsigned id;
         int consumed = 0;
-        int fields = sscanf(value, "Groove %d %x %d %d %d %d %d %d %d %d %d%n",
+        bool ok = false;
+        bool has_named = false;
+        int fields = sscanf(value, "Groove %d %x %d %d %d %d %d %d %d %d %d %d %d%n",
+                            &version, &id, &amount, &velocity, &target,
+                            &cat, &h_timing, &h_vel, &h_seed, &h_tight,
+                            &base_val, &quant_val, &named_col, &consumed);
+        if (fields == 13 && version == 4) {
+            ok = true;
+            has_named = true;
+        } else {
+            base_val = 0;
+            quant_val = 0;
+            fields = sscanf(value, "Groove %d %x %d %d %d %d %d %d %d %d %d%n",
                             &version, &id, &amount, &velocity, &target,
                             &cat, &h_timing, &h_vel, &h_seed, &h_tight, &named_col, &consumed);
-        const bool valid_v3 = (fields == 11 && version == 3);
-        const bool valid_v2 = (fields >= 10 && version == 2);
-        const bool valid_v1 = (fields >= 5 && version == 1);
-        if (valid_v3 || valid_v2 || valid_v1) {
+            if ((fields == 11 && version == 3) || (fields >= 10 && version == 2) || (fields >= 5 && version == 1)) {
+                ok = true;
+                has_named = (fields == 11 && version == 3);
+            }
+        }
+        if (ok) {
             if (amount >= 0 && amount <= 200 && velocity >= 0 && velocity <= 100 &&
                 target >= 0 && target <= 65 &&
-                cat >= 0 && cat < category_count &&
+                cat >= 0 && cat < builtin_category_count + max_folder_categories &&
+                base_val >= 0 && base_val <= 6 && quant_val >= 0 && quant_val <= 100 &&
                 h_timing >= 0 && h_timing <= 60 && h_vel >= 0 && h_vel <= 100 &&
                 h_seed >= 1 && h_seed <= 999 && h_tight >= 0 && h_tight <= 1) {
-                if (version == 1) {
+                {
                     std::lock_guard<std::mutex> ulock(users_lock_);
                     const int found = index_of_locked(id);
-                    cat = found >= 0 ? preset_locked(found).category : 6;
+                    if (found >= 0) {
+                        cat = preset_locked(found).category;
+                    } else if (cat >= total_categories_locked()) {
+                        cat = 6; // saved folder no longer exists -> fall back to Other/User
+                    }
                 }
                 selection_ = id;
                 category_ = cat;
                 amount_ = amount;
                 velocity_ = velocity;
+                base_ = base_val;
+                quantize_ = quant_val;
                 target_ = std::clamp(target, 0, target_max_.load());
                 hum_timing_ = h_timing;
                 hum_velocity_ = h_vel;
                 hum_seed_ = h_seed;
                 hum_tight_ = h_tight;
                 std::lock_guard<std::mutex> lock(tracks_lock_);
-                if (valid_v3 && named_col >= 0 && consumed > 0 && value[consumed] == '|') {
+                if (has_named && named_col >= 0 && consumed > 0 && value[consumed] == '|') {
                     target_is_named_ = true;
                     target_named_col_ = named_col;
                     snprintf(target_named_name_, sizeof target_named_name_, "%s", value + consumed + 1);
@@ -418,10 +463,13 @@ void Plugin::set(const char *key, const char *value) {
         return;
     }
     if (!strcmp(key, "category")) {
-        const int cat = std::clamp(n, 0, category_count - 1);
+        std::unique_lock<std::mutex> ulock(users_lock_, std::try_to_lock);
+        if (!ulock)
+            return;
+        const int max_cat = std::max(0, total_categories_locked() - 1);
+        const int cat = std::clamp(n, 0, max_cat);
         if (category_.exchange(cat) != cat) {
-            std::unique_lock<std::mutex> ulock(users_lock_, std::try_to_lock);
-            if (ulock && category_pos_of_locked(cat, selection_.load()) < 0) {
+            if (category_pos_of_locked(cat, selection_.load()) < 0) {
                 const int first = category_nth_locked(cat, 0);
                 selection_.store(first >= 0 ? preset_locked(first).id : 0u);
                 engine_changed_mask_.fetch_or(changed_groove_bit, std::memory_order_relaxed);
@@ -471,6 +519,10 @@ void Plugin::set(const char *key, const char *value) {
         update(amount_, 0, 200);
     else if (!strcmp(key, "velocity"))
         update(velocity_, 0, 100);
+    else if (!strcmp(key, "base"))
+        update(base_, 0, 6);
+    else if (!strcmp(key, "quantize"))
+        update(quantize_, 0, 100);
     else if (!strcmp(key, "hum_timing"))
         update(hum_timing_, 0, 60);
     else if (!strcmp(key, "hum_velocity"))
@@ -518,16 +570,23 @@ int Plugin::get(const char *key, char *out, int size) {
                 snprintf(named_copy, sizeof named_copy, "%s", target_named_name_);
             }
         }
-        return snprintf(out, size, "Groove %d %08x %d %d %d %d %d %d %d %d %d|%s",
+        return snprintf(out, size, "Groove %d %08x %d %d %d %d %d %d %d %d %d %d %d|%s",
                         state_version, selection_.load(),
                         amount_.load(), velocity_.load(), target_.load(),
                         category_.load(), hum_timing_.load(), hum_velocity_.load(),
-                        hum_seed_.load(), hum_tight_.load(), named_col, named_copy);
+                        hum_seed_.load(), hum_tight_.load(),
+                        base_.load(), quantize_.load(), named_col, named_copy);
     }
-    if (!strcmp(key, "category"))
-        return snprintf(out, size, "%d", category_.load());
-    if (!strcmp(key, "category_name_text") || !strcmp(key, "category_display"))
-        return snprintf(out, size, "%s", category_names[std::clamp(category_.load(), 0, category_count - 1)]);
+    if (!strcmp(key, "category") || !strcmp(key, "category_name_text") || !strcmp(key, "category_display")) {
+        std::unique_lock<std::mutex> ulock(users_lock_, std::try_to_lock);
+        if (!ulock)
+            return 0;
+        const int max_cat = std::max(0, total_categories_locked() - 1);
+        const int cat = std::clamp(category_.load(), 0, max_cat);
+        if (!strcmp(key, "category"))
+            return snprintf(out, size, "%d", cat);
+        return snprintf(out, size, "%s", category_name_locked(cat));
+    }
     if (!strcmp(key, "groove") || !strcmp(key, "groove_display") || !strcmp(key, "groove_name_text")) {
         const int cat = category_.load();
         std::unique_lock<std::mutex> ulock(users_lock_, std::try_to_lock);
@@ -548,6 +607,10 @@ int Plugin::get(const char *key, char *out, int size) {
         return snprintf(out, size, "%d", amount_.load());
     if (!strcmp(key, "velocity"))
         return snprintf(out, size, "%d", velocity_.load());
+    if (!strcmp(key, "base"))
+        return snprintf(out, size, "%d", base_.load());
+    if (!strcmp(key, "quantize"))
+        return snprintf(out, size, "%d", quantize_.load());
     if (!strcmp(key, "target"))
         return snprintf(out, size, "%d", target_.load());
     if (!strcmp(key, "target_display")) {
@@ -632,7 +695,7 @@ std::string Plugin::scan(bool explicit_rescan) {
             if (dup_fresh || dup_builtin) {
                 ++skipped;
             } else {
-                fresh.push_back({id, std::move(item.groove), std::move(item.folder)});
+                fresh.push_back({id, std::move(item.groove), std::move(item.folder), 6});
             }
         }
     };
@@ -647,11 +710,37 @@ std::string Plugin::scan(bool explicit_rescan) {
         }
         return s;
     };
+
+    // Collect unique subfolder names, sort alphabetically, cap at max_folder_categories (32)
+    std::vector<std::string> unique_folders;
+    for (const auto &u : fresh) {
+        if (!u.folder.empty() &&
+            std::find(unique_folders.begin(), unique_folders.end(), u.folder) == unique_folders.end()) {
+            unique_folders.push_back(u.folder);
+        }
+    }
+    std::sort(unique_folders.begin(), unique_folders.end(), [&](const std::string &a, const std::string &b) {
+        return lower_copy(a) < lower_copy(b);
+    });
+    const bool folder_cap_exceeded = unique_folders.size() > static_cast<size_t>(max_folder_categories);
+    if (folder_cap_exceeded)
+        unique_folders.resize(static_cast<size_t>(max_folder_categories));
+
+    for (auto &u : fresh) {
+        if (!u.folder.empty()) {
+            auto it = std::find(unique_folders.begin(), unique_folders.end(), u.folder);
+            if (it != unique_folders.end())
+                u.category_idx = builtin_category_count + static_cast<int>(it - unique_folders.begin());
+            else
+                u.category_idx = 6; // overflow folders fall back to Other/User
+        } else {
+            u.category_idx = category_index(u.groove.category.c_str());
+        }
+    }
+
     std::sort(fresh.begin(), fresh.end(), [&](const UserPreset &a, const UserPreset &b) {
-        const auto fa = lower_copy(a.folder);
-        const auto fb = lower_copy(b.folder);
-        if (fa != fb)
-            return fa < fb;
+        if (a.category_idx != b.category_idx)
+            return a.category_idx < b.category_idx;
         return lower_copy(a.groove.name) < lower_copy(b.groove.name);
     });
 
@@ -659,10 +748,17 @@ std::string Plugin::scan(bool explicit_rescan) {
     {
         std::lock_guard<std::mutex> ulock(users_lock_);
         users_.swap(fresh);
+        folder_categories_.swap(unique_folders);
+        const int max_cat = std::max(0, total_categories_locked() - 1);
+        if (category_.load() > max_cat)
+            category_.store(6); // missing folder -> fall back safely to Other/User
     }
 
     char summary[112] = "";
-    if (loaded > 0 || skipped > 0 || explicit_rescan) {
+    if (folder_cap_exceeded) {
+        snprintf(summary, sizeof summary, "User grooves: %zu loaded (%d folder limit reached), %u skipped",
+                 loaded, max_folder_categories, skipped);
+    } else if (loaded > 0 || skipped > 0 || explicit_rescan) {
         snprintf(summary, sizeof summary, "User grooves: %zu loaded, %u skipped", loaded, skipped);
     }
     if (explicit_rescan) {
@@ -730,17 +826,22 @@ Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
     if (action == apply) {
         const auto &project = next.project;
         GrooveTemplate pattern_copy{};
+        GrooveBase preset_base = GROOVE_BASE_AUTO;
         bool have_groove = false;
         {
             std::lock_guard<std::mutex> ulock(users_lock_);
             const int groove = index_of_locked(selection_);
             if (groove >= 0) {
-                pattern_copy = *preset_locked(groove).pattern;
+                const auto p = preset_locked(groove);
+                pattern_copy = *p.pattern;
+                preset_base = p.default_base;
                 have_groove = true;
             }
         }
         const int amount = amount_.load();
         const int velocity = velocity_.load();
+        const int quant = quantize_.load();
+        const GrooveBase chosen_base = static_cast<GrooveBase>(base_.load());
         const int h_timing = hum_timing_.load();
         const int h_vel = hum_velocity_.load();
         if (!have_groove && (amount > 0 || velocity > 0))
@@ -751,6 +852,8 @@ Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
         options.row = project.selected_row;
         options.amount = static_cast<uint16_t>(amount);
         options.velocity = static_cast<unsigned>(velocity);
+        options.base = (chosen_base == GROOVE_BASE_AUTO) ? preset_base : chosen_base;
+        options.quantize = static_cast<unsigned>(quant);
         options.humanise_timing = static_cast<uint16_t>(h_timing);
         options.humanise_velocity = static_cast<uint16_t>(h_vel);
         options.humanise_seed = static_cast<uint32_t>(hum_seed_.load());

@@ -116,9 +116,12 @@ Changes plan_edits(const Bridge &bridge, const Project &project, const EditOptio
             [](const GrooveNote &note, int32_t tick) { return note.tick < tick; });
         auto options = GrooveOptions{args.amount, args.keep_feel, track->second.type == "drum"};
         const auto count = static_cast<size_t>(end - after.begin());
-        const auto status = args.velocity
-            ? groove_apply_with_velocity(after.data(), count, clip.length, &groove, options, *args.velocity)
-            : groove_apply(after.data(), count, clip.length, &groove, options);
+        const auto status = args.quantize
+            ? groove_apply_pool(after.data(), count, clip.length, &groove, options,
+                                args.velocity.value_or(args.amount), args.base, *args.quantize)
+            : (args.velocity
+                ? groove_apply_with_velocity(after.data(), count, clip.length, &groove, options, *args.velocity)
+                : groove_apply(after.data(), count, clip.length, &groove, options));
         if (status == GROOVE_NO_ROOM)
             error(clip_label(clip) + " has more drum hits than can fit without reordering or overlapping them");
         if (status != GROOVE_OK)

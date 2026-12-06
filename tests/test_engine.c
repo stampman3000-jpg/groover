@@ -213,6 +213,66 @@ static void test_humaniser(void) {
     assert(memcmp(check, untouched, sizeof untouched) == 0);
 }
 
+static void test_base_and_quantize(void) {
+    /* 16th-note groove with +30 on slot 1 (240t) and +20 on slot 2 (480t) */
+    GrooveTemplate p16 = neutral(1, 16);
+    p16.slots[0] = (GrooveSlot){0, 100, 100};
+    p16.slots[1] = (GrooveSlot){30, 120, 100};
+    p16.slots[2] = (GrooveSlot){20, 80, 100};
+
+    /* Quantize 0%, 50%, 100% on a note 20 ticks late of step 1 (tick 260) */
+    const unsigned quants[] = {0, 50, 100};
+    const int expected_ticks[] = {290, 280, 270};
+    for (size_t i = 0; i < 3; ++i) {
+        GrooveNote n = {260, 100, 42, 80, 100};
+        assert(groove_apply_pool(&n, 1, 3840, &p16, (GrooveOptions){100, 0, 1}, 100,
+                                 GROOVE_BASE_16, quants[i]) == GROOVE_OK);
+        assert(n.tick == expected_ticks[i]);
+        assert(n.velocity == 96);
+    }
+
+    /* Quantize 100% with Amount 0% pulls note straight to grid without groove offset */
+    GrooveNote qonly = {260, 100, 42, 80, 100};
+    assert(groove_apply_pool(&qonly, 1, 3840, &p16, (GrooveOptions){0, 0, 1}, 0,
+                             GROOVE_BASE_16, 100) == GROOVE_OK);
+    assert(qonly.tick == 240 && qonly.velocity == 80);
+
+    /* Resampling: 16th groove applied at 1/8 uses exact 8th positions (slot 2 = +20t) */
+    GrooveNote at8 = {480, 100, 42, 100, 100};
+    assert(groove_apply_pool(&at8, 1, 3840, &p16, (GrooveOptions){100, 0, 1}, 100,
+                             GROOVE_BASE_8, 100) == GROOVE_OK);
+    assert(at8.tick == 500 && at8.velocity == 80);
+
+    /* Resampling: 8th groove applied at 1/16 interpolates between slot 0 (0t) and slot 1 (+40t) -> +20t */
+    GrooveTemplate p8 = neutral(1, 8);
+    p8.slots[1] = (GrooveSlot){40, 120, 100};
+    GrooveNote at16 = {240, 100, 42, 100, 100};
+    assert(groove_apply_pool(&at16, 1, 3840, &p8, (GrooveOptions){100, 0, 1}, 100,
+                             GROOVE_BASE_16, 100) == GROOVE_OK);
+    assert(at16.tick == 260 && at16.velocity == 110);
+
+    /* All 6 grids including triplets (1/8T = 320t, 1/16T = 160t, 1/4 = 960t, 1/32 = 120t) */
+    GrooveNote t8 = {330, 80, 42, 100, 100};
+    assert(groove_apply_pool(&t8, 1, 3840, &p16, (GrooveOptions){0, 0, 1}, 0,
+                             GROOVE_BASE_8T, 100) == GROOVE_OK);
+    assert(t8.tick == 320);
+
+    GrooveNote t16 = {175, 80, 42, 100, 100};
+    assert(groove_apply_pool(&t16, 1, 3840, &p16, (GrooveOptions){0, 0, 1}, 0,
+                             GROOVE_BASE_16T, 100) == GROOVE_OK);
+    assert(t16.tick == 160);
+
+    GrooveNote q4 = {940, 80, 36, 100, 100};
+    assert(groove_apply_pool(&q4, 1, 3840, &p16, (GrooveOptions){0, 0, 1}, 0,
+                             GROOVE_BASE_4, 100) == GROOVE_OK);
+    assert(q4.tick == 960);
+
+    GrooveNote s32 = {135, 80, 42, 100, 100};
+    assert(groove_apply_pool(&s32, 1, 3840, &p16, (GrooveOptions){0, 0, 1}, 0,
+                             GROOVE_BASE_32, 100) == GROOVE_OK);
+    assert(s32.tick == 120);
+}
+
 int main(void) {
     test_amount();
     test_independent_accents();
@@ -221,6 +281,7 @@ int main(void) {
     test_zero_and_invalid();
     test_presets();
     test_humaniser();
-    puts("Groove engine: 7 groups passed");
+    test_base_and_quantize();
+    puts("Groove engine: 8 groups passed");
     return 0;
 }
