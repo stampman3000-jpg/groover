@@ -911,6 +911,144 @@ ImportedGroove extract_wav_groove(const fs::path &wav_file, double host_bpm) {
     return extract_wav_groove_to(wav_file, cache, host_bpm, 0.0, 0).imported;
 }
 
+namespace {
+
+bool is_skipped_dir_name(const std::string &name) {
+    if (name.empty() || name[0] == '.')
+        return true;
+    return name == "VST2 Plugins" || name == "Synths" || name == "Expansions" ||
+           name == "System Volume Information" || name == "$RECYCLE.BIN" || name == "lost+found";
+}
+
+// Fast header-only check: true if file is a 0.8s..30.0s mono/stereo PCM WAV.
+bool is_loop_wav(const fs::path &path) {
+    std::error_code ec;
+    const auto sz = fs::file_size(path, ec);
+    if (ec || sz < 12000 || sz > 48u * 1024u * 1024u)
+        return false;
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return false;
+    uint8_t riff[12];
+    in.read(reinterpret_cast<char *>(riff), 12);
+    if (in.gcount() != 12 || std::memcmp(riff, "RIFF", 4) != 0 || std::memcmp(riff + 8, "WAVE", 4) != 0)
+        return false;
+
+    uint16_t fmt_tag = 0, channels = 0, bits = 0;
+    uint32_t rate = 0, data_size = 0;
+    bool have_fmt = false, have_data = false;
+    int chunks_seen = 0;
+    while (in && !(have_fmt && have_data) && chunks_seen < 16) {
+        ++chunks_seen;
+        uint8_t hdr[8];
+        in.read(reinterpret_cast<char *>(hdr), 8);
+        if (in.gcount() != 8)
+            break;
+        const uint32_t csz = read_le32(hdr + 4);
+        if (std::memcmp(hdr, "fmt ", 4) == 0 && csz >= 16 && csz <= 256) {
+            std::vector<uint8_t> fmt(csz);
+            in.read(reinterpret_cast<char *>(fmt.data()), csz);
+            if (static_cast<uint32_t>(in.gcount()) != csz)
+                return false;
+            fmt_tag = read_le16(fmt.data());
+            channels = read_le16(fmt.data() + 2);
+            rate = read_le32(fmt.data() + 4);
+            bits = read_le16(fmt.data() + 14);
+            if (fmt_tag == 0xfffe && csz >= 40)
+                fmt_tag = read_le16(fmt.data() + 24);
+            have_fmt = true;
+            if (csz & 1u)
+                in.seekg(1, std::ios::cur);
+        } else if (std::memcmp(hdr, "data", 4) == 0) {
+            data_size = csz;
+            have_data = true;
+            break;
+        } else {
+            in.seekg(static_cast<std::streamoff>(csz + (csz & 1u)), std::ios::cur);
+        }
+    }
+    if (!have_fmt || !have_data || fmt_tag != 1)
+        return false;
+    const unsigned width = bits / 8;
+    if ((channels != 1 && channels != 2) || (width != 1 && width != 2 && width != 3 && width != 4) || rate < 8000)
+        return false;
+    const double seconds = static_cast<double>(data_size) /
+                           (static_cast<double>(channels) * width * rate);
+    return seconds >= 0.8 && seconds <= 30.0;
+}
+
+} // namespace
+
+std::vector<WavFolder> discover_wav_folders(
+    const std::vector<std::pair<std::string, fs::path>> &roots,
+    size_t max_folders,
+    size_t max_files_per_folder,
+    int max_depth) {
+    std::vector<WavFolder> result;
+    std::vector<fs::path> visited_canonical;
+    size_t dirs_visited = 0;
+    constexpr size_t max_dirs_visited = 600;
+
+    auto walk = [&](auto &&self, const std::string &root_label, const fs::path &root_path,
+                    const fs::path &dir, int depth) -> void {
+        if (result.size() >= max_folders || dirs_visited >= max_dirs_visited || depth > max_depth)
+            return;
+        std::error_code ec;
+        if (!fs::is_directory(dir, ec))
+            return;
+        const fs::path canon = fs::weakly_canonical(dir, ec);
+        if (!ec) {
+            if (std::find(visited_canonical.begin(), visited_canonical.end(), canon) != visited_canonical.end())
+                return;
+            visited_canonical.push_back(canon);
+        }
+        ++dirs_visited;
+
+        std::vector<fs::path> wavs;
+        std::vector<fs::path> subdirs;
+        for (const auto &entry : fs::directory_iterator(dir, ec)) {
+            if (ec)
+                break;
+            std::error_code st_ec;
+            const auto st = entry.symlink_status(st_ec);
+            if (st_ec)
+                continue;
+            if (fs::is_regular_file(st) && lower_ext(entry.path()) == ".wav") {
+                if (wavs.size() < max_files_per_folder && is_loop_wav(entry.path()))
+                    wavs.push_back(entry.path());
+            } else if (fs::is_directory(st) && depth < max_depth) {
+                if (!is_skipped_dir_name(entry.path().filename().string()))
+                    subdirs.push_back(entry.path());
+            }
+        }
+        if (!wavs.empty()) {
+            std::sort(wavs.begin(), wavs.end());
+            std::error_code rel_ec;
+            const fs::path rel = fs::relative(dir, root_path, rel_ec);
+            std::string label = root_label;
+            if (!rel_ec && !rel.empty() && rel != ".") {
+                label += ": " + rel.generic_string();
+            }
+            if (label.size() > 28)
+                label = "..." + label.substr(label.size() - 25);
+            result.push_back({label, dir, std::move(wavs)});
+        }
+        std::sort(subdirs.begin(), subdirs.end());
+        for (const auto &sub : subdirs) {
+            if (result.size() >= max_folders || dirs_visited >= max_dirs_visited)
+                break;
+            self(self, root_label, root_path, sub, depth + 1);
+        }
+    };
+
+    for (const auto &[label, root] : roots) {
+        if (result.size() >= max_folders || dirs_visited >= max_dirs_visited)
+            break;
+        walk(walk, label, root, root, 0);
+    }
+    return result;
+}
+
 std::vector<fs::path> list_wav_files(const fs::path &directory, bool one_subdir, size_t max_count) {
     std::vector<fs::path> files;
     std::error_code ec;

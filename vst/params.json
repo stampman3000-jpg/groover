@@ -22,7 +22,7 @@
     {"key":"hum_new_seed","name":"New Seed","momentary":true,"refresh_display":true,"automatable":false},
     {"key":"hum_tight","name":"Tight Downbeats","options":["Off","On"],"default":0,"automatable":false},
     {"key":"rescan","name":"Rescan","momentary":true,"automatable":false},
-    {"key":"wav_folder","name":"WAV Folder","options":["Groover","Recordings","Samples","Drive Root"],"default":0,"qlink_ticks":3,"refresh_display":true,"automatable":false},
+    {"key":"wav_folder","name":"WAV Folder","min":0,"max":127,"default":0,"display":"int","dynamic_display":true,"nudge_pct":4,"refresh_display":true,"automatable":false},
     {"key":"wav_folder_prev","name":"Previous Folder","momentary":true,"step_of":"wav_folder","step_delta":-1,"automatable":false},
     {"key":"wav_folder_next","name":"Next Folder","momentary":true,"step_of":"wav_folder","step_delta":1,"automatable":false},
     {"key":"wav_folder_text","name":"WAV Folder Name","display":"string","live":true,"automatable":false},

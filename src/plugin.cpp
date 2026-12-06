@@ -85,11 +85,6 @@ void ensure_drive_readme(const fs::path &dir) {
     }
 }
 
-constexpr int wav_folder_count = 4;
-constexpr const char *wav_folder_names[wav_folder_count] = {
-    "Groover", "Recordings", "Samples", "Drive Root"
-};
-
 constexpr const char *category_names[category_count] = {
     "Swing", "Shuffle", "Jazz", "Hip Hop", "African", "Funk", "Other/User"
 };
@@ -199,7 +194,6 @@ private:
     std::string scan(bool explicit_rescan);
     void scan_wav_folder();
     void run_wav_extract();
-    fs::path wav_folder_path(int folder_idx) const;
     bool refresh_tracks(Bridge &bridge, bool initial);
     Preparation prepare(Bridge &bridge, Action action, uint32_t revision);
     void finish(Bridge &bridge, Preparation &ready);
@@ -227,8 +221,8 @@ private:
     std::atomic<bool> wav_rescan_requested_{false};
     std::atomic<bool> wav_extract_requested_{false};
     mutable std::mutex wav_lock_;
-    std::vector<fs::path> wav_files_;
-    char wav_status_[120] = "Scanning WAV folders";
+    std::vector<WavFolder> wav_folders_;
+    char wav_status_[120] = "Scanning MPC and SD for WAV loops";
     char wav_detail_[120] = "";
     std::atomic<uint32_t> selection_{default_id};
     std::atomic<int> category_{default_category()};
@@ -432,19 +426,25 @@ void Plugin::set(const char *key, const char *value) {
         return;
     }
     if (!strcmp(key, "wav_folder")) {
-        const int f = std::clamp(n, 0, wav_folder_count - 1);
-        if (wav_folder_.exchange(f) != f) {
+        std::unique_lock<std::mutex> wlock(wav_lock_, std::try_to_lock);
+        if (wlock && !wav_folders_.empty()) {
+            const int f = std::clamp(n, 0, static_cast<int>(wav_folders_.size()) - 1);
+            if (wav_folder_.exchange(f) != f) {
+                wav_file_.store(0);
+                engine_changed_mask_.fetch_or(changed_wav_file_bit, std::memory_order_relaxed);
+            }
+        } else if (wlock) {
+            wav_folder_.store(0);
             wav_file_.store(0);
-            wav_rescan_requested_.store(true, std::memory_order_release);
-            engine_changed_mask_.fetch_or(changed_wav_file_bit, std::memory_order_relaxed);
-            wake_.notify_one();
         }
         return;
     }
     if (!strcmp(key, "wav_file")) {
         std::unique_lock<std::mutex> wlock(wav_lock_, std::try_to_lock);
-        if (wlock && !wav_files_.empty()) {
-            const int idx = std::clamp(n, 0, static_cast<int>(wav_files_.size()) - 1);
+        if (wlock && !wav_folders_.empty()) {
+            const int f = std::clamp(wav_folder_.load(), 0, static_cast<int>(wav_folders_.size()) - 1);
+            const auto &files = wav_folders_[static_cast<size_t>(f)].files;
+            const int idx = files.empty() ? 0 : std::clamp(n, 0, static_cast<int>(files.size()) - 1);
             wav_file_.store(idx);
         } else if (wlock) {
             wav_file_.store(0);
@@ -653,20 +653,32 @@ int Plugin::get(const char *key, char *out, int size) {
         return snprintf(out, size, "%d", hum_seed_.load());
     if (!strcmp(key, "hum_tight"))
         return snprintf(out, size, "%d", hum_tight_.load());
-    if (!strcmp(key, "wav_folder"))
-        return snprintf(out, size, "%d", wav_folder_.load());
-    if (!strcmp(key, "wav_folder_text") || !strcmp(key, "wav_folder_display"))
-        return snprintf(out, size, "%s", wav_folder_names[std::clamp(wav_folder_.load(), 0, wav_folder_count - 1)]);
+    if (!strcmp(key, "wav_folder") || !strcmp(key, "wav_folder_text") || !strcmp(key, "wav_folder_display")) {
+        std::unique_lock<std::mutex> wlock(wav_lock_, std::try_to_lock);
+        if (!wlock)
+            return 0;
+        if (!strcmp(key, "wav_folder"))
+            return snprintf(out, size, "%d", wav_folders_.empty() ? 0 : std::clamp(wav_folder_.load(), 0, static_cast<int>(wav_folders_.size()) - 1));
+        if (wav_folders_.empty())
+            return snprintf(out, size, "(No WAV folders)");
+        const int f = std::clamp(wav_folder_.load(), 0, static_cast<int>(wav_folders_.size()) - 1);
+        return snprintf(out, size, "%s", wav_folders_[static_cast<size_t>(f)].label.c_str());
+    }
     if (!strcmp(key, "wav_file") || !strcmp(key, "wav_file_display") || !strcmp(key, "wav_file_text")) {
         std::unique_lock<std::mutex> wlock(wav_lock_, std::try_to_lock);
         if (!wlock)
             return 0;
+        if (wav_folders_.empty()) {
+            return !strcmp(key, "wav_file") ? snprintf(out, size, "0") : snprintf(out, size, "(No WAV files)");
+        }
+        const int f = std::clamp(wav_folder_.load(), 0, static_cast<int>(wav_folders_.size()) - 1);
+        const auto &files = wav_folders_[static_cast<size_t>(f)].files;
         if (!strcmp(key, "wav_file"))
-            return snprintf(out, size, "%d", wav_files_.empty() ? 0 : std::clamp(wav_file_.load(), 0, static_cast<int>(wav_files_.size()) - 1));
-        if (wav_files_.empty())
+            return snprintf(out, size, "%d", files.empty() ? 0 : std::clamp(wav_file_.load(), 0, static_cast<int>(files.size()) - 1));
+        if (files.empty())
             return snprintf(out, size, "(No WAV files)");
-        const int idx = std::clamp(wav_file_.load(), 0, static_cast<int>(wav_files_.size()) - 1);
-        return snprintf(out, size, "%s", wav_files_[static_cast<size_t>(idx)].filename().c_str());
+        const int idx = std::clamp(wav_file_.load(), 0, static_cast<int>(files.size()) - 1);
+        return snprintf(out, size, "%s", files[static_cast<size_t>(idx)].filename().c_str());
     }
     if (!strcmp(key, "wav_bpm"))
         return snprintf(out, size, "%d", wav_bpm_.load());
@@ -708,39 +720,85 @@ void Plugin::wav_status_set(const char *text, const char *detail) {
     snprintf(wav_detail_, sizeof wav_detail_, "%s", detail);
 }
 
-fs::path Plugin::wav_folder_path(int folder_idx) const {
-    const fs::path drive_root = drive_directory_.empty() ? plugin_dir_ : drive_directory_.parent_path();
-    switch (folder_idx) {
-        case 0: return drive_directory_.empty() ? directory_ : drive_directory_;
-        case 1: return drive_root / "Recordings";
-        case 2: return drive_root / "Samples";
-        case 3: return drive_root;
-        default: return drive_directory_.empty() ? directory_ : drive_directory_;
-    }
-}
-
 void Plugin::scan_wav_folder() {
-    const int folder_idx = std::clamp(wav_folder_.load(), 0, wav_folder_count - 1);
-    const fs::path dir = wav_folder_path(folder_idx);
-    const bool one_subdir = (folder_idx == 1 || folder_idx == 2);
-    auto files = list_wav_files(dir, one_subdir, 128);
-    const size_t count = files.size();
+    std::vector<std::pair<std::string, fs::path>> roots;
+    if (const char *env = std::getenv("GROOVER_SCAN_ROOTS")) {
+        std::string s(env);
+        size_t pos = 0;
+        while (pos < s.size()) {
+            size_t next = s.find(':', pos);
+            std::string item = s.substr(pos, next == std::string::npos ? std::string::npos : next - pos);
+            if (!item.empty()) {
+                fs::path p(item);
+                std::string label = p.filename().string();
+                if (label.empty())
+                    label = "Drive";
+                roots.push_back({label, p});
+            }
+            if (next == std::string::npos)
+                break;
+            pos = next + 1;
+        }
+    } else {
+        if (!drive_directory_.empty()) {
+            const fs::path drive_root = drive_directory_.parent_path();
+            std::string label = drive_root.filename().string();
+            if (label.empty() || label == "EOS_DIGITAL")
+                label = "SD";
+            roots.push_back({label, drive_root});
+        }
+        std::error_code ec;
+        if (fs::is_directory("/media", ec)) {
+            std::vector<fs::path> mounts;
+            for (const auto &entry : fs::directory_iterator("/media", ec)) {
+                std::error_code st_ec;
+                if (!ec && fs::is_directory(entry.symlink_status(st_ec))) {
+                    const auto name = entry.path().filename().string();
+                    if (!name.empty() && name[0] != '.')
+                        mounts.push_back(entry.path());
+                }
+            }
+            std::sort(mounts.begin(), mounts.end());
+            for (const auto &m : mounts) {
+                std::string label = m.filename().string();
+                if (label == "EOS_DIGITAL")
+                    label = "SD";
+                roots.push_back({label, m});
+            }
+        }
+        if (fs::is_directory("/sdcard", ec))
+            roots.push_back({"Internal", fs::path("/sdcard")});
+        roots.push_back({"Plugin", directory_});
+    }
+
+    auto folders = discover_wav_folders(roots, 128, 128, 4);
+    size_t total_files = 0;
+    for (const auto &f : folders)
+        total_files += f.files.size();
+    const size_t folder_count = folders.size();
     {
         std::lock_guard<std::mutex> wlock(wav_lock_);
-        wav_files_.swap(files);
-        if (wav_files_.empty())
+        wav_folders_.swap(folders);
+        if (wav_folders_.empty()) {
+            wav_folder_.store(0);
             wav_file_.store(0);
-        else if (wav_file_.load() >= static_cast<int>(wav_files_.size()))
-            wav_file_.store(0);
+        } else {
+            const int f = std::clamp(wav_folder_.load(), 0, static_cast<int>(wav_folders_.size()) - 1);
+            wav_folder_.store(f);
+            const auto &files = wav_folders_[static_cast<size_t>(f)].files;
+            if (wav_file_.load() >= static_cast<int>(files.size()))
+                wav_file_.store(0);
+        }
     }
     engine_changed_mask_.fetch_or(changed_wav_file_bit, std::memory_order_relaxed);
     char sbuf[112];
-    if (count == 0) {
-        snprintf(sbuf, sizeof sbuf, "No WAV files in %s", wav_folder_names[folder_idx]);
-        wav_status_set(sbuf, "Drop .wav drum loops there or pick another folder");
+    if (folder_count == 0) {
+        wav_status_set("No WAV loops found on MPC or SD", "Loops between 0.8s and 30s appear here automatically");
     } else {
-        snprintf(sbuf, sizeof sbuf, "%zu WAV file%s in %s", count, count == 1 ? "" : "s", wav_folder_names[folder_idx]);
-        wav_status_set(sbuf, "Pick a loop, adjust BPM/Bars if needed, and tap EXTRACT");
+        snprintf(sbuf, sizeof sbuf, "Found %zu WAV loop%s in %zu folder%s",
+                 total_files, total_files == 1 ? "" : "s",
+                 folder_count, folder_count == 1 ? "" : "s");
+        wav_status_set(sbuf, "Pick a folder & loop, adjust BPM/Bars if needed, tap EXTRACT");
     }
 }
 
@@ -748,12 +806,18 @@ void Plugin::run_wav_extract() {
     fs::path chosen;
     {
         std::lock_guard<std::mutex> wlock(wav_lock_);
-        if (wav_files_.empty()) {
-            wav_status_set("No WAV file selected", "Choose a folder containing .wav drum loops");
+        if (wav_folders_.empty()) {
+            wav_status_set("No WAV file selected", "Tap RESCAN to search MPC and SD for drum loops");
             return;
         }
-        const int idx = std::clamp(wav_file_.load(), 0, static_cast<int>(wav_files_.size()) - 1);
-        chosen = wav_files_[static_cast<size_t>(idx)];
+        const int f = std::clamp(wav_folder_.load(), 0, static_cast<int>(wav_folders_.size()) - 1);
+        const auto &files = wav_folders_[static_cast<size_t>(f)].files;
+        if (files.empty()) {
+            wav_status_set("No WAV file selected", "Choose another folder or tap RESCAN");
+            return;
+        }
+        const int idx = std::clamp(wav_file_.load(), 0, static_cast<int>(files.size()) - 1);
+        chosen = files[static_cast<size_t>(idx)];
     }
 
     wav_status_set("Analysing WAV...", chosen.filename().c_str());

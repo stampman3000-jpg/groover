@@ -44,6 +44,19 @@ WavExtractReport extract_wav_groove_to(const std::filesystem::path &wav_file,
                                        double override_bpm = 0.0,
                                        unsigned override_bars = 0);
 
+struct WavFolder {
+    std::string label;
+    std::filesystem::path directory;
+    std::vector<std::filesystem::path> files;
+};
+
+// Discover folders containing loop-sized (0.8s - 30s) PCM WAV files across roots.
+std::vector<WavFolder> discover_wav_folders(
+    const std::vector<std::pair<std::string, std::filesystem::path>> &roots,
+    size_t max_folders = 128,
+    size_t max_files_per_folder = 128,
+    int max_depth = 4);
+
 // List PCM WAV files in a directory (and optionally one level of subdirectories).
 std::vector<std::filesystem::path> list_wav_files(const std::filesystem::path &directory,
                                                   bool one_subdir = true,

@@ -332,10 +332,18 @@ class PluginTest(unittest.TestCase):
         host.set("groove", other_count / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Drive Pocket")
 
-        # WAV tab: browse Recordings/, extract a WAV break with BPM/Bars override, auto-select in Other/User
+        # WAV tab: auto-discover loop-sized WAVs across nested drive folders, skip one-shots
+        breaks_dir = drive_root / "Breaks" / "70s"
+        breaks_dir.mkdir(parents=True)
         recordings = drive_root / "Recordings"
         recordings.mkdir()
         rate = 16000
+        # 0.2s one-shot snare should be filtered out (< 0.8s)
+        oneshot = array("h", [0]) * (rate // 5)
+        with wave.open(str(breaks_dir / "snare-oneshot.wav"), "wb") as audio:
+            audio.setparams((1, 2, rate, len(oneshot), "NONE", "not compressed"))
+            audio.writeframes(oneshot.tobytes())
+
         samples = array("h", [0]) * (2 * rate)
         for step in range(16):
             shift = int(0.020 * rate) if (step % 2 == 1) else 0
@@ -343,18 +351,29 @@ class PluginTest(unittest.TestCase):
             for i in range(40):
                 if hit + i < len(samples):
                     samples[hit + i] = int(26000 * (-1) ** i * (1 - i / 40))
+        with wave.open(str(breaks_dir / "amen.wav"), "wb") as audio:
+            audio.setparams((1, 2, rate, len(samples), "NONE", "not compressed"))
+            audio.writeframes(samples.tobytes())
         with wave.open(str(recordings / "recorder-take.wav"), "wb") as audio:
             audio.setparams((1, 2, rate, len(samples), "NONE", "not compressed"))
             audio.writeframes(samples.tobytes())
 
-        host.set("wav_folder", 1 / 3)  # Recordings
+        time.sleep(0.3)  # pass vst2_wrap.c momentary debounce_ms (250 ms)
+        host.tap("rescan")
         end = time.monotonic() + 5
         while time.monotonic() < end:
             host.audio()
-            if host.display("wav_file") == "recorder-take.wav":
+            if "Found 2 WAV loops in 2 folders" in host.display("wav_status"):
                 break
             time.sleep(0.01)
-        self.assertEqual(host.display("wav_folder"), "Recordings")
+        self.assertIn("Found 2 WAV loops in 2 folders", host.display("wav_status"))
+        # Folder 0 is Breaks/70s (snare-oneshot.wav was filtered out!)
+        self.assertIn("Breaks/70s", host.display("wav_folder"))
+        self.assertEqual(host.display("wav_file"), "amen.wav")
+
+        # Folder 1 is Recordings
+        host.set("wav_folder", 1 / 127)
+        self.assertIn("Recordings", host.display("wav_folder"))
         self.assertEqual(host.display("wav_file"), "recorder-take.wav")
 
         # Set BPM = 120 (param value 120 - 29 = 91) and Bars = 1 Bar (option 1)
