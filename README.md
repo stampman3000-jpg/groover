@@ -1,10 +1,14 @@
 # Groover 1.1.0 candidate
 
-Groover gives MPC note clips a reusable feel. Drag the hats a little late, push a backbeat, or borrow the timing and accents from a drum loop. Pick a preset or load your own groove in the MPC insert, then audition the edit and undo it with two taps. Groover works with MPC Clip Bridge 1.4.0+ on a rooted MPC. The first listen test targets a Gen 1 MPC One on MPC OS 3.10.1.12.
+Groover gives MPC note clips a reusable feel. Drag the hats a little late, push a backbeat, or borrow the timing and accents from a drum loop. Pick a preset or load your own groove in the MPC insert, then audition the edit and undo it with two taps.
+
+> **Groover needs the free [MPC Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge/releases/latest) addin (1.4.0 or later).** Groover asks Clip Bridge to rewrite your clips, so install Clip Bridge first. Without it, Groover can browse grooves but can't apply them.
+
+Groover runs on a rooted MPC. The first listen test targets a Gen 1 MPC One on MPC OS 3.10.1.12.
 
 ## Install Clip Bridge first
 
-Groover edits note clips through **MPC Clip Bridge 1.4.0+** (`/run/mpc-ext.sock`). Install and enable Clip Bridge on your rooted MPC before using Groover. If Clip Bridge is not running, Groover loads normally for browsing templates, shows `Groover needs Clip Bridge 1.4+ to edit clips - see README`, and disables **Apply** and **Undo** until the bridge is available.
+Groover edits note clips through **MPC Clip Bridge 1.4.0+** (`/run/mpc-ext.sock`). [Download Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge/releases/latest) and follow its README. Install and enable Clip Bridge on your rooted MPC before using Groover. If Clip Bridge is not running, Groover loads normally for browsing templates, shows `Groover needs Clip Bridge 1.4+ to edit clips - see README`, and disables **Apply** and **Undo** until the bridge is available.
 
 ## Play with a groove on the MPC
 
