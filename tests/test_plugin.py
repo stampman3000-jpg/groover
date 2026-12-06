@@ -367,13 +367,16 @@ class PluginTest(unittest.TestCase):
                 break
             time.sleep(0.01)
         self.assertIn("Found 2 WAV loops in 2 folders", host.display("wav_status"))
-        # Folder 0 is Breaks/70s (snare-oneshot.wav was filtered out!)
+        # Priority folder Recordings is first; Breaks/70s is second (snare-oneshot.wav was filtered out!)
+        self.assertIn("Recordings", host.display("wav_folder"))
+        self.assertEqual(host.display("wav_file"), "recorder-take.wav")
+
+        host.set("wav_folder", 1 / 127)
         self.assertIn("Breaks/70s", host.display("wav_folder"))
         self.assertEqual(host.display("wav_file"), "amen.wav")
 
-        # Folder 1 is Recordings
-        host.set("wav_folder", 1 / 127)
-        self.assertIn("Recordings", host.display("wav_folder"))
+        # Switch back to Recordings for extraction test
+        host.set("wav_folder", 0)
         self.assertEqual(host.display("wav_file"), "recorder-take.wav")
 
         # Set BPM = 120 (param value 120 - 29 = 91) and Bars = 1 Bar (option 1)

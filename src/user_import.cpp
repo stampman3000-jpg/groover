@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -917,64 +919,21 @@ bool is_skipped_dir_name(const std::string &name) {
     if (name.empty() || name[0] == '.')
         return true;
     return name == "VST2 Plugins" || name == "Synths" || name == "Expansions" ||
-           name == "System Volume Information" || name == "$RECYCLE.BIN" || name == "lost+found";
+           name == "System Volume Information" || name == "$RECYCLE.BIN" || name == "lost+found" ||
+           name == "MPC Documents";
 }
 
-// Fast header-only check: true if file is a 0.8s..30.0s mono/stereo PCM WAV.
-bool is_loop_wav(const fs::path &path) {
+bool is_priority_dir_name(const std::string &name) {
+    return name == "Groover" || name == "Recordings" || name == "Samples" ||
+           name == "Breaks" || name == "Loops" || name == "Drum Loops" || name == "Drums";
+}
+
+// Fast size-only loop filter (zero file opens!): ~48 KB to 48 MB.
+// Skips tiny one-shot hits (< ~0.5s) and huge full-song stems without opening files on SD.
+bool is_loop_wav_fast(const fs::path &path) {
     std::error_code ec;
     const auto sz = fs::file_size(path, ec);
-    if (ec || sz < 12000 || sz > 48u * 1024u * 1024u)
-        return false;
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
-        return false;
-    uint8_t riff[12];
-    in.read(reinterpret_cast<char *>(riff), 12);
-    if (in.gcount() != 12 || std::memcmp(riff, "RIFF", 4) != 0 || std::memcmp(riff + 8, "WAVE", 4) != 0)
-        return false;
-
-    uint16_t fmt_tag = 0, channels = 0, bits = 0;
-    uint32_t rate = 0, data_size = 0;
-    bool have_fmt = false, have_data = false;
-    int chunks_seen = 0;
-    while (in && !(have_fmt && have_data) && chunks_seen < 16) {
-        ++chunks_seen;
-        uint8_t hdr[8];
-        in.read(reinterpret_cast<char *>(hdr), 8);
-        if (in.gcount() != 8)
-            break;
-        const uint32_t csz = read_le32(hdr + 4);
-        if (std::memcmp(hdr, "fmt ", 4) == 0 && csz >= 16 && csz <= 256) {
-            std::vector<uint8_t> fmt(csz);
-            in.read(reinterpret_cast<char *>(fmt.data()), csz);
-            if (static_cast<uint32_t>(in.gcount()) != csz)
-                return false;
-            fmt_tag = read_le16(fmt.data());
-            channels = read_le16(fmt.data() + 2);
-            rate = read_le32(fmt.data() + 4);
-            bits = read_le16(fmt.data() + 14);
-            if (fmt_tag == 0xfffe && csz >= 40)
-                fmt_tag = read_le16(fmt.data() + 24);
-            have_fmt = true;
-            if (csz & 1u)
-                in.seekg(1, std::ios::cur);
-        } else if (std::memcmp(hdr, "data", 4) == 0) {
-            data_size = csz;
-            have_data = true;
-            break;
-        } else {
-            in.seekg(static_cast<std::streamoff>(csz + (csz & 1u)), std::ios::cur);
-        }
-    }
-    if (!have_fmt || !have_data || fmt_tag != 1)
-        return false;
-    const unsigned width = bits / 8;
-    if ((channels != 1 && channels != 2) || (width != 1 && width != 2 && width != 3 && width != 4) || rate < 8000)
-        return false;
-    const double seconds = static_cast<double>(data_size) /
-                           (static_cast<double>(channels) * width * rate);
-    return seconds >= 0.8 && seconds <= 30.0;
+    return !ec && sz >= 48u * 1024u && sz <= 48u * 1024u * 1024u;
 }
 
 } // namespace
@@ -984,15 +943,24 @@ std::vector<WavFolder> discover_wav_folders(
     size_t max_folders,
     size_t max_files_per_folder,
     int max_depth) {
+    using Clock = std::chrono::steady_clock;
+    const auto deadline = Clock::now() + std::chrono::milliseconds(400);
+
+    struct Node {
+        std::string root_label;
+        fs::path root_path;
+        fs::path dir;
+        int depth;
+    };
+
     std::vector<WavFolder> result;
     std::vector<fs::path> visited_canonical;
+    std::deque<Node> queue;
     size_t dirs_visited = 0;
-    constexpr size_t max_dirs_visited = 600;
+    constexpr size_t max_dirs_visited = 400;
 
-    auto walk = [&](auto &&self, const std::string &root_label, const fs::path &root_path,
-                    const fs::path &dir, int depth) -> void {
-        if (result.size() >= max_folders || dirs_visited >= max_dirs_visited || depth > max_depth)
-            return;
+    auto enqueue = [&](const std::string &root_label, const fs::path &root_path,
+                       const fs::path &dir, int depth, bool front) {
         std::error_code ec;
         if (!fs::is_directory(dir, ec))
             return;
@@ -1002,11 +970,32 @@ std::vector<WavFolder> discover_wav_folders(
                 return;
             visited_canonical.push_back(canon);
         }
+        if (front)
+            queue.push_front({root_label, root_path, dir, depth});
+        else
+            queue.push_back({root_label, root_path, dir, depth});
+    };
+
+    // Seed priority folders first, then root directories (BFS so shallow folders always win)
+    for (const auto &[label, root] : roots) {
+        for (const char *prio : {"Groover", "Recordings", "Breaks", "Loops", "Samples"}) {
+            enqueue(label, root, root / prio, 1, false);
+        }
+    }
+    for (const auto &[label, root] : roots) {
+        enqueue(label, root, root, 0, false);
+    }
+
+    while (!queue.empty() && result.size() < max_folders &&
+           dirs_visited < max_dirs_visited && Clock::now() < deadline) {
+        Node node = std::move(queue.front());
+        queue.pop_front();
         ++dirs_visited;
 
+        std::error_code ec;
         std::vector<fs::path> wavs;
         std::vector<fs::path> subdirs;
-        for (const auto &entry : fs::directory_iterator(dir, ec)) {
+        for (const auto &entry : fs::directory_iterator(node.dir, ec)) {
             if (ec)
                 break;
             std::error_code st_ec;
@@ -1014,37 +1003,30 @@ std::vector<WavFolder> discover_wav_folders(
             if (st_ec)
                 continue;
             if (fs::is_regular_file(st) && lower_ext(entry.path()) == ".wav") {
-                if (wavs.size() < max_files_per_folder && is_loop_wav(entry.path()))
+                if (wavs.size() < max_files_per_folder && is_loop_wav_fast(entry.path()))
                     wavs.push_back(entry.path());
-            } else if (fs::is_directory(st) && depth < max_depth) {
-                if (!is_skipped_dir_name(entry.path().filename().string()))
+            } else if (fs::is_directory(st) && node.depth < max_depth) {
+                const auto name = entry.path().filename().string();
+                if (!is_skipped_dir_name(name))
                     subdirs.push_back(entry.path());
             }
         }
         if (!wavs.empty()) {
             std::sort(wavs.begin(), wavs.end());
             std::error_code rel_ec;
-            const fs::path rel = fs::relative(dir, root_path, rel_ec);
-            std::string label = root_label;
-            if (!rel_ec && !rel.empty() && rel != ".") {
+            const fs::path rel = fs::relative(node.dir, node.root_path, rel_ec);
+            std::string label = node.root_label;
+            if (!rel_ec && !rel.empty() && rel != ".")
                 label += ": " + rel.generic_string();
-            }
             if (label.size() > 28)
                 label = "..." + label.substr(label.size() - 25);
-            result.push_back({label, dir, std::move(wavs)});
+            result.push_back({label, node.dir, std::move(wavs)});
         }
         std::sort(subdirs.begin(), subdirs.end());
         for (const auto &sub : subdirs) {
-            if (result.size() >= max_folders || dirs_visited >= max_dirs_visited)
-                break;
-            self(self, root_label, root_path, sub, depth + 1);
+            const bool prio = is_priority_dir_name(sub.filename().string());
+            enqueue(node.root_label, node.root_path, sub, node.depth + 1, prio);
         }
-    };
-
-    for (const auto &[label, root] : roots) {
-        if (result.size() >= max_folders || dirs_visited >= max_dirs_visited)
-            break;
-        walk(walk, label, root, root, 0);
     }
     return result;
 }

@@ -752,7 +752,7 @@ void Plugin::scan_wav_folder() {
             std::vector<fs::path> mounts;
             for (const auto &entry : fs::directory_iterator("/media", ec)) {
                 std::error_code st_ec;
-                if (!ec && fs::is_directory(entry.symlink_status(st_ec))) {
+                if (!ec && fs::is_directory(entry.path(), st_ec)) {
                     const auto name = entry.path().filename().string();
                     if (!name.empty() && name[0] != '.')
                         mounts.push_back(entry.path());
