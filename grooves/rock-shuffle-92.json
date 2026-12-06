@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "Rock Shuffle 92",
+  "category": "shuffle",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer3 playing rock at 92 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer3/session2/24. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 8,
+  "slots": [
+    {"offset_ticks": -19, "velocity_pct": 112},
+    {"offset_ticks": 154, "velocity_pct": 78},
+    {"offset_ticks": 6, "velocity_pct": 118},
+    {"offset_ticks": 146, "velocity_pct": 78},
+    {"offset_ticks": 0, "velocity_pct": 110},
+    {"offset_ticks": 144, "velocity_pct": 88},
+    {"offset_ticks": 8, "velocity_pct": 118},
+    {"offset_ticks": 110, "velocity_pct": 95}
+  ]
+}

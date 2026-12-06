@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Jazz Funk Push",
+  "category": "jazz",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer1 playing jazz/funk at 116 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer1/session1/4. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -32, "velocity_pct": 119},
+    {"offset_ticks": -28, "velocity_pct": 83},
+    {"offset_ticks": -36, "velocity_pct": 150},
+    {"offset_ticks": -38, "velocity_pct": 103},
+    {"offset_ticks": -34, "velocity_pct": 150},
+    {"offset_ticks": -38, "velocity_pct": 102},
+    {"offset_ticks": -34, "velocity_pct": 150},
+    {"offset_ticks": -34, "velocity_pct": 114},
+    {"offset_ticks": -28, "velocity_pct": 112},
+    {"offset_ticks": -50, "velocity_pct": 117},
+    {"offset_ticks": -48, "velocity_pct": 150},
+    {"offset_ticks": -50, "velocity_pct": 113},
+    {"offset_ticks": -32, "velocity_pct": 150},
+    {"offset_ticks": -42, "velocity_pct": 115},
+    {"offset_ticks": -30, "velocity_pct": 150},
+    {"offset_ticks": -44, "velocity_pct": 124}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Swing Easy 110",
+  "category": "swing",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer10 playing jazz/swing at 110 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer10/session1/10. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -24, "velocity_pct": 84},
+    {"offset_ticks": 20, "velocity_pct": 69},
+    {"offset_ticks": -24, "velocity_pct": 96},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -14, "velocity_pct": 94},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -14, "velocity_pct": 96},
+    {"offset_ticks": 36, "velocity_pct": 79},
+    {"offset_ticks": -36, "velocity_pct": 70},
+    {"offset_ticks": 10, "velocity_pct": 71},
+    {"offset_ticks": -28, "velocity_pct": 94},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -19, "velocity_pct": 93},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -14, "velocity_pct": 96},
+    {"offset_ticks": 38, "velocity_pct": 84}
+  ]
+}

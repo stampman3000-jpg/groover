@@ -154,6 +154,29 @@ class CliTest(unittest.TestCase):
         self.assertFalse(self.state.exists())
         self.assertEqual(self.writes(), [])
 
+    def test_category_is_optional_and_checked(self):
+        self.directory.mkdir()
+        original = json.loads((PROJECT_ROOT / "grooves" / "straight-humanised.json").read_text())
+        plain = dict(original)
+        plain.pop("category", None)
+        plain.pop("source", None)
+        plain.pop("credit", None)
+        plain["name"] = "No category"
+        (self.directory / "no-category.json").write_text(json.dumps(plain))
+        tagged = dict(original)
+        tagged["name"] = "Tagged swing"
+        tagged["category"] = "Hip-Hop"
+        (self.directory / "tagged.json").write_text(json.dumps(tagged))
+        (self.directory / "bad-category.json").write_text(json.dumps({**original, "name": "Bad", "category": "soul"}))
+        output = self.run_cli("list")
+        self.assertIn("no-category\tNo category", output)
+        self.assertIn("tagged\tTagged swing", output)
+        self.assertNotIn("bad-category", output)
+        listed = subprocess.run([GROOVE, "list"], env=self.env, timeout=25, text=True, capture_output=True)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn("invalid groove category", listed.stderr)
+        self.run_cli("--local", "dry-run", "no-category", "--tracks", 1)
+
     def test_unequal_lengths_main_follow_and_probability_round_trip(self):
         before = copy.deepcopy(self.server.clips)
         output = self.run_cli("apply", "swing-62", "--tracks", "1,3", "--amount", 100)

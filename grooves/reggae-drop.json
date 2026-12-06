@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Reggae Drop",
+  "category": "funk",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer1 playing reggae at 78 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer1/session1/184. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -22, "velocity_pct": 78},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -38, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -28, "velocity_pct": 104},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -26, "velocity_pct": 144},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -28, "velocity_pct": 92},
+    {"offset_ticks": 24, "velocity_pct": 65},
+    {"offset_ticks": -34, "velocity_pct": 146},
+    {"offset_ticks": 32, "velocity_pct": 80},
+    {"offset_ticks": -22, "velocity_pct": 112},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -34, "velocity_pct": 150},
+    {"offset_ticks": 8, "velocity_pct": 120}
+  ]
+}

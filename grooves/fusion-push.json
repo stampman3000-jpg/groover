@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Fusion Push",
+  "category": "jazz",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer7 playing jazz/fusion at 96 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer7/session2/115. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -10, "velocity_pct": 150},
+    {"offset_ticks": -10, "velocity_pct": 86},
+    {"offset_ticks": -24, "velocity_pct": 94},
+    {"offset_ticks": -20, "velocity_pct": 150},
+    {"offset_ticks": -20, "velocity_pct": 150},
+    {"offset_ticks": -40, "velocity_pct": 77},
+    {"offset_ticks": -30, "velocity_pct": 150},
+    {"offset_ticks": -28, "velocity_pct": 77},
+    {"offset_ticks": -26, "velocity_pct": 150},
+    {"offset_ticks": -22, "velocity_pct": 107},
+    {"offset_ticks": -40, "velocity_pct": 150},
+    {"offset_ticks": -36, "velocity_pct": 150},
+    {"offset_ticks": -16, "velocity_pct": 150},
+    {"offset_ticks": -16, "velocity_pct": 121},
+    {"offset_ticks": -20, "velocity_pct": 135},
+    {"offset_ticks": -18, "velocity_pct": 87}
+  ]
+}

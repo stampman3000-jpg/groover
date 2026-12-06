@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Laid Groove 87",
+  "category": "hiphop",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer8 playing hiphop/groove6 at 87 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer8/eval_session/6. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 4, "velocity_pct": 124},
+    {"offset_ticks": 14, "velocity_pct": 80},
+    {"offset_ticks": 14, "velocity_pct": 123},
+    {"offset_ticks": 18, "velocity_pct": 74},
+    {"offset_ticks": 2, "velocity_pct": 141},
+    {"offset_ticks": 22, "velocity_pct": 95},
+    {"offset_ticks": 0, "velocity_pct": 111},
+    {"offset_ticks": 20, "velocity_pct": 95},
+    {"offset_ticks": 10, "velocity_pct": 115},
+    {"offset_ticks": 18, "velocity_pct": 72},
+    {"offset_ticks": 0, "velocity_pct": 121},
+    {"offset_ticks": 10, "velocity_pct": 72},
+    {"offset_ticks": 6, "velocity_pct": 136},
+    {"offset_ticks": 18, "velocity_pct": 85},
+    {"offset_ticks": 6, "velocity_pct": 99},
+    {"offset_ticks": 4, "velocity_pct": 81}
+  ]
+}

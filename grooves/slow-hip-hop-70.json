@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Slow Hip Hop 70",
+  "category": "hiphop",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer8 playing hiphop at 70 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer8/session1/23. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -12, "velocity_pct": 107},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 105},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -8, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 2, "velocity_pct": 95},
+    {"offset_ticks": 72, "velocity_pct": 65},
+    {"offset_ticks": -8, "velocity_pct": 109},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -2, "velocity_pct": 124},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -4, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -6, "velocity_pct": 118},
+    {"offset_ticks": 0, "velocity_pct": 100}
+  ]
+}

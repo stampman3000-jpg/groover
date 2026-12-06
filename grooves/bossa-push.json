@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Bossa Push",
+  "category": "african",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer5 playing latin/brazilian-bossa at 127 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer5/session1/1. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -20, "velocity_pct": 133},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -24, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -28, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -24, "velocity_pct": 105},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -20, "velocity_pct": 147},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -20, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -30, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -30, "velocity_pct": 129},
+    {"offset_ticks": 0, "velocity_pct": 100}
+  ]
+}

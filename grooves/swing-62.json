@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Swing 62%",
+  "category": "swing",
+  "source": "Research",
+  "credit": "MPC 16th-note swing from Groove 1.0. The off-16th is 58 ticks late, the nearest tick to 62% of an eighth note. 50% would be straight. No accent change. This is the preset checked on an MPC One at 110% amount.",
   "bars": 1,
   "resolution": 16,
   "slots": [

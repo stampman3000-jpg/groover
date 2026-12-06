@@ -9,8 +9,10 @@
 struct UserGroove {
     std::filesystem::path file;
     std::string name;
-    std::string category;
+    std::string category; /* one of the six library categories, or "other" */
     GrooveTemplate pattern;
+    std::string source;
+    std::string credit;
 };
 
 UserGroove read_groove(const std::filesystem::path &file);

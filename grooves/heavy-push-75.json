@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Heavy Push 75",
+  "category": "hiphop",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer7 playing hiphop at 75 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer7/session2/87. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -28, "velocity_pct": 150},
+    {"offset_ticks": -40, "velocity_pct": 74},
+    {"offset_ticks": -36, "velocity_pct": 138},
+    {"offset_ticks": -40, "velocity_pct": 80},
+    {"offset_ticks": -38, "velocity_pct": 150},
+    {"offset_ticks": -50, "velocity_pct": 67},
+    {"offset_ticks": -34, "velocity_pct": 150},
+    {"offset_ticks": -44, "velocity_pct": 71},
+    {"offset_ticks": -42, "velocity_pct": 150},
+    {"offset_ticks": -40, "velocity_pct": 84},
+    {"offset_ticks": -36, "velocity_pct": 150},
+    {"offset_ticks": -40, "velocity_pct": 72},
+    {"offset_ticks": -34, "velocity_pct": 150},
+    {"offset_ticks": -38, "velocity_pct": 105},
+    {"offset_ticks": -36, "velocity_pct": 150},
+    {"offset_ticks": -26, "velocity_pct": 94}
+  ]
+}

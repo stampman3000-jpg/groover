@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Straight Humanised",
+  "category": "other",
+  "source": "Groove 1.0",
+  "credit": "Factory preset from Groove 1.0. Small timing and accent variations around a straight 16th grid.",
   "bars": 1,
   "resolution": 16,
   "slots": [

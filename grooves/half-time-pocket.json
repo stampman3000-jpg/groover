@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Half-Time Pocket",
+  "category": "hiphop",
+  "source": "Groove 1.0",
+  "credit": "Factory preset from Groove 1.0. The half-time snare on beat 3 is 35 ticks late. The other steps barely move.",
   "bars": 1,
   "resolution": 16,
   "slots": [

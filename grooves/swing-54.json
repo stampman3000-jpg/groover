@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Swing 54%",
+  "category": "swing",
+  "source": "Research",
+  "credit": "MPC 16th-note swing from Groove 1.0. The off-16th is the nearest tick to (54% of an eighth note) minus a straight 16th, which is 19 ticks at 960 PPQ. 50% would be straight. No accent change.",
   "bars": 1,
   "resolution": 16,
   "slots": [

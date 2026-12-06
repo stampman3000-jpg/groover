@@ -8,6 +8,8 @@ Groover 1.0.0 is an Open MPC VST2 insert for the Gen 1 MPC One and Gen 2 builds.
 
 Resolve Selected from the bridge's current selected column and row. Track 1 through Track 8 pick a numbered track. Tracks 1–8 and All use populated note clips in the active row. The worker also lists up to 32 valid user grooves from `Groover/` beside the module (with `Groove/` as fallback). Saved settings identify the chosen template by filename, so recall survives reordering in the picker.
 
+Each factory preset carries a category string: `swing`, `shuffle`, `jazz`, `hiphop`, `african`, `funk`, or `other`. User grooves use the same words. A file with no category loads as `other`. The compiled list is grouped in that order. See [GROOVE-LIBRARY.md](GROOVE-LIBRARY.md).
+
 The first bank of four Q-Links maps to Groove, Amount, Target, and Velocity. Touch arrows step through templates. Apply and Undo are touch buttons with a neutral saved value, and are excluded from automation and project chunks. The second tap is eligible only after the first preview is ready and the duplicate-touch interval has passed. Restoring a chunk or changing a setting clears confirmation. This uses Recorder's inert first parameter and reserves every existing parameter index for future builds.
 
 ## Bridge and snapshot worker

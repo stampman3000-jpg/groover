@@ -29,6 +29,8 @@ for arch, file_key, machine, elf_class, list_name in (
     shutil.copytree(VST / "build" / "skin" / folder, staged, dirs_exist_ok=True)
     shutil.copy2(binary, staged / cfg["so"])
     shutil.copy2(ROOT / "LICENSE", staged / "LICENSE")
+    if (ROOT / "NOTICE").is_file():
+        shutil.copy2(ROOT / "NOTICE", staged / "NOTICE")
     licenses = staged / "licenses"
     licenses.mkdir(exist_ok=True)
     shutil.copy2(ROOT / "third_party/nlohmann/LICENSE.MIT", licenses / "nlohmann.txt")

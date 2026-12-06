@@ -2,6 +2,7 @@
 
 import copy
 import ctypes as ct
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,21 @@ PLUGIN = Path(sys.argv.pop(1)).resolve()
 ROOT = Path(__file__).resolve().parents[1]
 PARAM_DEFS = json.loads((ROOT / "vst" / "params.json").read_text())["params"]
 PARAMS = {param["key"]: i for i, param in enumerate(PARAM_DEFS)}
-GROOVE_MAX = PARAM_DEFS[PARAMS["groove"]]["max"]
+GROOVE_MAX = next(param["max"] for param in PARAM_DEFS if param["key"] == "groove")
+
+
+def factory_presets():
+    spec = importlib.util.spec_from_file_location("build_presets", ROOT / "tools" / "build_presets.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.ordered((ROOT / "grooves").glob("*.json"))
+
+
+def category_presets(category):
+    return [
+        path for path in factory_presets()
+        if (json.loads(path.read_text()).get("category") or "other") == category
+    ]
 PTR = ct.c_void_p
 INT = ct.c_int32
 FLOAT = ct.c_float
@@ -135,7 +150,9 @@ class PluginTest(unittest.TestCase):
     def write_groove(self, file, name, category=None):
         data = json.loads((ROOT / "grooves" / "swing-62.json").read_text())
         data["name"] = name
-        if category is not None:
+        if category is None:
+            data.pop("category", None)
+        else:
             data["category"] = category
         data["slots"][1].update(offset_ticks=31, velocity_pct=60)
         (self.grooves / file).write_text(json.dumps(data))
@@ -195,7 +212,8 @@ class PluginTest(unittest.TestCase):
         self.write_groove("20-pocket.json", "User pocket")
         host = self.open()
         self.assertIn("1 user grooves, 1 skipped", host.display("status"))
-        host.set("groove", 11 / GROOVE_MAX)
+        other_count = len(category_presets("other"))
+        host.set("groove", other_count / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "User pocket")
         chunk = host.save()
         host.close()
@@ -204,7 +222,7 @@ class PluginTest(unittest.TestCase):
         host = self.open()
         host.load(chunk)
         self.assertEqual(host.display("groove"), "User pocket")
-        self.assertAlmostEqual(host.get("groove"), 12 / GROOVE_MAX)
+        self.assertAlmostEqual(host.get("groove"), (other_count + 1) / GROOVE_MAX)
 
         host.set("amount", 0)
         host.tap("apply")
@@ -219,7 +237,10 @@ class PluginTest(unittest.TestCase):
         self.server.selected = (0, 1)
         host = self.open()
         host.set("target", 3 / 10)
-        host.set("groove", 9 / GROOVE_MAX)  # Swing 62
+        host.set("category", 0 / 6)  # Swing
+        swing = next(index for index, path in enumerate(category_presets("swing")) if path.stem == "swing-62")
+        host.set("groove", swing / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "Swing 62%")
         host.set("velocity", 0)
         before = copy.deepcopy(self.server.clips)
         host.tap("apply")
@@ -245,33 +266,44 @@ class PluginTest(unittest.TestCase):
 
         # Default category Other/User holds grooves without a category field
         self.assertEqual(host.display("category"), "Other/User")
-        host.set("groove", 11 / GROOVE_MAX)
+        other_count = len(category_presets("other"))
+        host.set("groove", other_count / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Plain User")
 
-        # Switching to Jazz selects the Jazz groove
+        # All 7 factory categories are populated and user grooves append to their category
+        for idx, (label, key) in enumerate([
+            ("Swing", "swing"), ("Shuffle", "shuffle"), ("Jazz", "jazz"),
+            ("Hip Hop", "hiphop"), ("African", "african"), ("Funk", "funk"), ("Other/User", "other"),
+        ]):
+            host.set("category", idx / 6)
+            self.assertEqual(host.display("category"), label)
+            self.assertNotEqual(host.display("groove"), "Empty (0 grooves)")
+            self.assertGreater(len(category_presets(key)), 0)
+
+        # User Jazz groove appears after factory Jazz presets
         host.set("category", 2 / 6)  # Jazz
-        self.assertEqual(host.display("category"), "Jazz")
+        host.set("groove", len(category_presets("jazz")) / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Blue Note")
 
-        # Switching to Funk selects the Funk groove
+        # User Funk groove appears after factory Funk presets
         host.set("category", 5 / 6)  # Funk
-        self.assertEqual(host.display("category"), "Funk")
+        host.set("groove", len(category_presets("funk")) / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "JB Pocket")
 
-        # Legacy Groove/ fallback groove shows up under African
-        host.set("category", 4 / 6)
+        # Legacy Groove/ fallback groove shows up after factory African presets
+        host.set("category", 4 / 6)  # African
+        host.set("groove", len(category_presets("african")) / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Legacy African")
-
-        # Empty category (Shuffle = 1) reports empty cleanly
-        host.set("category", 1 / 6)
-        self.assertEqual(host.display("groove"), "Empty (0 grooves)")
 
     def test_humaniser_determinism_and_single_undo_after_groove_plus_humanise(self):
         host = self.open()
         before = copy.deepcopy(self.server.clips)
 
         # Configure Groove (Swing 62 at 100%) + Humaniser (12t, 20%, seed 42, tight on)
-        host.set("groove", 9 / GROOVE_MAX)
+        host.set("category", 0 / 6)  # Swing
+        swing = next(index for index, path in enumerate(category_presets("swing")) if path.stem == "swing-62")
+        host.set("groove", swing / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "Swing 62%")
         host.set("amount", 100 / 200)
         host.set("velocity", 100 / 100)
         host.set("hum_timing", 12 / 60)

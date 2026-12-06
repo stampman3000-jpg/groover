@@ -52,7 +52,7 @@ typedef enum {
 typedef struct {
     const char *id;
     const char *name;
-    const char *category;
+    const char *category; /* swing, shuffle, jazz, hiphop, african, funk, or other */
     GrooveTemplate pattern;
 } GroovePreset;
 
