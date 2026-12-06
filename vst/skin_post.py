@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render Groover's sleek night-mode hardware skin, machined encoders, LED toggles, and backlit keys."""
+"""Render Groover's brushed champagne & walnut vintage hardware skin with fluted ivory shell knobs."""
 
 from functools import lru_cache
 import json
@@ -10,34 +10,48 @@ from random import Random
 import sys
 from xml.etree import ElementTree as ET
 
-from PIL import Image, ImageColor, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
 
 
 HERE = Path(__file__).resolve().parent
+ASSETS = HERE / "assets"
 SIZE = (1280, 628)
 SCALE = 2
 
-CHASSIS = "#0c0e12"
-DECK = "#13161b"
-PANEL = "#181c22"
-PANEL_HEAD = "#1e232b"
-BORDER_DARK = "#090b0e"
-BORDER_HI = "#29303b"
-LCD_BG = "#0b1015"
-LCD_BORDER = "#06080b"
-INK = "#e6ecf2"
-DIM_INK = "#7c8796"
-CYAN = "#68dcff"
-CYAN_DIM = "#2b5e70"
+# Warm bead-blasted champagne aluminium & dark espresso silkscreen palette
+DECK = "#dcd5c7"
+PANEL = "#dcd5c7"
+PANEL_HEAD = "#d2cab9"
+BORDER_DARK = "#8e8576"
+BORDER_HI = "#f0ebe0"
+LCD_BG = "#101215"
+LCD_BORDER = "#24272c"
+INK = "#241f19"
+DIM_INK = "#5d5549"
+ACCENT = "#d95b26"
+ACCENT_BRIGHT = "#ff7e3d"
+ACCENT_DIM = "#8f4222"
+KEY_TEXT = "#f2ede4"
 
 
 @lru_cache(maxsize=None)
 def font(size, weight="Bold"):
+    # Prefer authentic 1980s DIN hardware silkscreen font on macOS, falling back to Open MPC Titillium Web
+    din_candidates = [
+        Path("/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf"),
+        Path("/Library/Fonts/DIN Alternate Bold.ttf"),
+    ]
+    if weight == "Condensed":
+        din_candidates.insert(0, Path("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf"))
+    for path in din_candidates:
+        if path.is_file():
+            return ImageFont.truetype(str(path), size * SCALE)
+
     checkout = os.environ.get("MPC_VST") or os.environ.get("OPEN_MPC")
     for root in (Path("/mv"), Path(checkout) if checkout else HERE.parents[1] / "open-mpc"):
         path = root / f"tools/html_art/fonts/TitilliumWeb-{weight}.ttf"
         if path.is_file():
-            return ImageFont.truetype(path, size * SCALE)
+            return ImageFont.truetype(str(path), size * SCALE)
     raise SystemExit("Set OPEN_MPC to the Open MPC checkout containing the Titillium Web fonts")
 
 
@@ -45,12 +59,28 @@ def px(coords):
     return tuple(round(value * SCALE) for value in coords)
 
 
-def grain(size, paint, strength, seed):
-    sample = Image.frombytes("L", size, Random(seed).randbytes(size[0] * size[1]))
-    steps = [round((value - 127.5) * strength / 127.5) for value in range(256)]
-    channels = [sample.point([max(0, min(255, ch + step)) for step in steps])
-                for ch in ImageColor.getrgb(paint)]
-    return Image.merge("RGB", channels).resize(px(size), Image.Resampling.NEAREST)
+def brushed_aluminium(size, base_hex, seed=23):
+    """Subtle bead-blasted / finely brushed warm champagne aluminium with gentle top-lit studio sheen."""
+    w, h = size
+    r0, g0, b0 = ImageColor.getrgb(base_hex)
+    rng = Random(seed)
+    # Fine horizontal brush streaks + gentle sandblast micro-grain
+    raw = bytearray(w * h * 3)
+    row_bias = [rng.uniform(-2.2, 2.2) for _ in range(h)]
+    # Very gentle top highlight fading to neutral in the knob zones
+    for y in range(h):
+        # Top header bar (y < 72) gets a subtle vintage champagne sheen
+        sheen = max(0.0, (72 - y) / 72.0) * 10.0
+        rb = row_bias[y] + sheen
+        idx = y * w * 3
+        for x in range(w):
+            n = rng.uniform(-2.4, 2.4) + rb
+            raw[idx] = max(0, min(255, int(r0 + n)))
+            raw[idx + 1] = max(0, min(255, int(g0 + n)))
+            raw[idx + 2] = max(0, min(255, int(b0 + n)))
+            idx += 3
+    img = Image.frombytes("RGB", size, bytes(raw))
+    return img.resize(px(size), Image.Resampling.BILINEAR)
 
 
 class Art:
@@ -63,7 +93,7 @@ class Art:
         self.draw.rounded_rectangle(px(rect), radius * SCALE, fill, edge, width=width * SCALE)
 
     def line(self, points, fill, stroke=1):
-        self.draw.line([px(point) for point in points], fill, stroke * SCALE)
+        self.draw.line([px(point) for point in points], fill, round(stroke * SCALE))
 
     def label(self, text, x, cy, size, fill, *, track=0, align="left", weight="Bold"):
         face = font(size, weight)
@@ -85,125 +115,190 @@ class Art:
         return self.image.resize(self.size, Image.Resampling.LANCZOS)
 
 
+def draw_screw(p, cx, cy, r=7):
+    """Draw a recessed countersunk slotted steel hardware screw."""
+    # Countersunk shadow ring
+    p.draw.ellipse(px((cx - r - 1.5, cy - r - 1.5, cx + r + 1.5, cy + r + 1.5)), fill="#8c8374")
+    p.draw.ellipse(px((cx - r, cy - r, cx + r, cy + r)), fill="#c9c2b4", outline="#5c554a", width=SCALE)
+    # Inner metallic highlight arc
+    p.draw.arc(px((cx - r + 1.5, cy - r + 1.5, cx + r - 1.5, cy + r - 1.5)),
+               start=200, end=340, fill="#f3eee4", width=SCALE)
+    # Angled screw slot
+    ang = math.radians(-35)
+    dx, dy = math.cos(ang) * (r * 0.68), math.sin(ang) * (r * 0.68)
+    p.line([(cx - dx, cy - dy), (cx + dx, cy + dy)], "#4a4339", stroke=1.5)
+
+
 def draw_oled_well(p, rect):
+    """Draw a deep recessed smoked-glass OLED readout well with chamfered aluminium bezel."""
     x0, y0, x1, y1 = rect
-    # Recessed dark bezel with subtle bottom-lip light catch
-    p.box((x0, y0, x1, y1), LCD_BORDER, "#252c36", radius=4)
-    p.box((x0 + 2, y0 + 2, x1 - 2, y1 - 2), LCD_BG, "#141d26", radius=3)
-    # Subtle OLED scanlines
-    for y in range(y0 + 5, y1 - 3, 3):
-        p.line([(x0 + 4, y), (x1 - 4, y)], "#0e151c", 1)
-    # Top inner shadow
-    p.line([(x0 + 4, y0 + 3), (x1 - 4, y0 + 3)], "#05070a", 1)
+    # Outer milled bevel into champagne faceplate (top dark shadow, bottom bright catchlight)
+    p.box((x0 - 2, y0 - 2, x1 + 2, y1 + 2), "#9f9687", radius=6)
+    p.line([(x0 + 4, y1 + 2), (x1 - 4, y1 + 2)], BORDER_HI, 1)
+    p.box((x0, y0, x1, y1), "#0a0c0e", "#2b2f36", radius=4)
+    p.box((x0 + 2, y0 + 2, x1 - 2, y1 - 2), LCD_BG, "#1c2026", radius=3)
+    # Subtle smoked-glass diagonal sheen in upper-left
+    sheen = Image.new("RGBA", px(SIZE), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sheen)
+    w = x1 - x0
+    poly = [
+        (x0 + 3, y0 + 3),
+        (x0 + min(w * 0.42, 220), y0 + 3),
+        (x0 + min(w * 0.24, 130), y1 - 3),
+        (x0 + 3, y1 - 3),
+    ]
+    sd.polygon([px(pt) for pt in poly], fill=(255, 250, 240, 11))
+    p.image.alpha_composite(sheen)
+    # Top inner recess shadow
+    p.line([(x0 + 4, y0 + 3), (x1 - 4, y0 + 3)], "#050608", 1)
 
 
 def faceplate():
     p = Art(SIZE)
-    # Outer obsidian frame
-    p.image.paste(grain(SIZE, CHASSIS, 3, 11))
+    cheek_w = 24
 
-    # Main anodized dark graphite deck
-    deck_rect = (12, 12, 1268, 616)
-    mask = Image.new("L", px(SIZE))
-    ImageDraw.Draw(mask).rounded_rectangle(px(deck_rect), 8 * SCALE, fill=255)
-    p.image.paste(grain(SIZE, DECK, 4, 23), mask=mask)
-    p.box(deck_rect, None, "#232933", radius=8)
-    p.line([(20, 13), (1260, 13)], "#2d3440")
+    # 1. Main bead-blasted warm champagne aluminium chassis
+    p.image.paste(brushed_aluminium(SIZE, DECK, seed=23))
 
-    # Header bar
-    p.box((47, 30, 52, 54), CYAN)
-    p.label("GROOVER", 64, 42, 34, INK, track=4.0)
-    p.label("TIMING  &  HUMANISE  ENGINE", 1233, 42, 17, DIM_INK, track=1.8, align="right", weight="SemiBold")
-    p.line([(47, 70), (1233, 70)], "#232933", 1)
-    p.line([(47, 71), (1233, 71)], "#090b0e", 1)
+    # Subtle top bevel highlight & bottom lip shadow across aluminium body
+    p.line([(cheek_w, 1), (SIZE[0] - cheek_w, 1)], "#f4efe4", 2)
+    p.line([(cheek_w, SIZE[1] - 2), (SIZE[0] - cheek_w, SIZE[1] - 2)], "#9b9283", 2)
 
-    # Category & Groove OLED wells
-    p.label("CATEGORY", 47, 92, 15, DIM_INK, track=2.0, weight="SemiBold")
+    # 2. Dark oiled walnut side cheeks (left & right)
+    walnut_path = ASSETS / "walnut_cheek.png"
+    if walnut_path.is_file():
+        walnut = Image.open(walnut_path).convert("RGB")
+        cw_px = cheek_w * SCALE
+        ch_px = SIZE[1] * SCALE
+        left_w = walnut.resize((cw_px, ch_px), Image.Resampling.LANCZOS)
+        right_w = left_w.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        p.image.paste(left_w, (0, 0))
+        p.image.paste(right_w, (SIZE[0] * SCALE - cw_px, 0))
+    else:
+        p.box((0, 0, cheek_w, SIZE[1]), "#422b1c")
+        p.box((SIZE[0] - cheek_w, 0, SIZE[0], SIZE[1]), "#422b1c")
+
+    # Sculpted walnut-to-metal seam shadow & wood edge bevels
+    p.line([(cheek_w - 1, 0), (cheek_w - 1, SIZE[1])], "#23150c", 2)
+    p.line([(cheek_w + 1, 0), (cheek_w + 1, SIZE[1])], "#7b7264", 1)
+    p.line([(cheek_w + 2, 0), (cheek_w + 2, SIZE[1])], "#eee8dc", 1)
+
+    p.line([(SIZE[0] - cheek_w, 0), (SIZE[0] - cheek_w, SIZE[1])], "#23150c", 2)
+    p.line([(SIZE[0] - cheek_w - 2, 0), (SIZE[0] - cheek_w - 2, SIZE[1])], "#7b7264", 1)
+    p.line([(SIZE[0] - cheek_w - 3, 0), (SIZE[0] - cheek_w - 3, SIZE[1])], "#eee8dc", 1)
+
+    # 3. Four countersunk steel corner screws
+    for sx, sy in ((35, 17), (1245, 17), (35, 611), (1245, 611)):
+        draw_screw(p, sx, sy, r=6)
+
+    # 4. Vintage 1980s GROOVER metallic brand nameplate + technical subtitle
+    badge_path = ASSETS / "groover_badge.png"
+    if badge_path.is_file():
+        badge = Image.open(badge_path).convert("RGBA")
+        # Crisp recessed shadow under nameplate
+        bw, bh = badge.size
+        bx, by = 47 * SCALE, 18 * SCALE
+        p.draw.rounded_rectangle((bx + 2, by + 4, bx + bw + 2, by + bh + 4), 8, fill=(58, 52, 44, 110))
+        p.image.alpha_composite(badge, (bx, by))
+    else:
+        p.box((47, 24, 53, 56), ACCENT)
+        p.label("GROOVER", 66, 40, 34, INK, track=4.0)
+
+    p.label("TIMING  &  HUMANISE  ENGINE", 1233, 41, 16, INK, track=2.2, align="right")
+    p.label("MODEL GRV-1   /   960 PPQ", 1233, 58, 11, DIM_INK, track=1.8, align="right")
+    # Engraved double hairline header rule
+    p.line([(47, 73), (1233, 73)], "#9c9384", 1)
+    p.line([(47, 74), (1233, 74)], "#f0ebe0", 1)
+
+    # 5. Category & Groove Template smoked-glass OLED wells
+    p.label("CATEGORY", 47, 93, 14, INK, track=2.4)
     draw_oled_well(p, (47, 108, 415, 172))
 
-    p.label("GROOVE TEMPLATE", 435, 92, 15, DIM_INK, track=2.0, weight="SemiBold")
+    p.label("GROOVE TEMPLATE", 435, 93, 14, INK, track=2.4)
     draw_oled_well(p, (435, 108, 1095, 172))
-    p.label("LIBRARY", 1171, 92, 15, DIM_INK, track=2.0, align="center", weight="SemiBold")
+    p.label("LIBRARY", 1171, 93, 14, INK, track=2.4, align="center")
 
-    # Groove Panel (left) — interior exact PANEL (#181c22) so encoder frames blend seamlessly
+    # 6. Engraved hardware sub-panels (GROOVE + HUMANISER)
+    # Interior kept exact PANEL (#dcd5c7) so rotary knob sprites blend invisibly
     for rect, title, sub in (
         ((47, 192, 625, 426), "GROOVE", "TEMPLATE DEPTH"),
         ((645, 192, 1233, 426), "HUMANISER", "GAUSSIAN POCKET"),
     ):
         x0, y0, x1, y1 = rect
-        p.box((x0, y0 + 2, x1, y1 + 2), "#080a0d", radius=6)
-        p.box(rect, PANEL, "#262d38", radius=6)
-        # Subtle top header band
+        # Subtle white outer catchlight + engraved dark charcoal border
+        p.box((x0 + 1, y0 + 1, x1 + 1, y1 + 1), None, BORDER_HI, radius=6)
+        p.box(rect, PANEL, BORDER_DARK, radius=6)
+        # Tinted brushed header strip
         p.box((x0 + 1, y0 + 1, x1 - 1, y0 + 30), PANEL_HEAD, radius=5)
-        p.line([(x0 + 1, y0 + 30), (x1 - 1, y0 + 30)], "#262d38", 1)
-        p.line([(x0 + 6, y0 + 1), (x1 - 6, y0 + 1)], "#313946", 1)
-        p.box((x0 + 14, y0 + 10, x0 + 17, y0 + 21), CYAN)
-        p.label(title, x0 + 26, y0 + 15, 15, INK, track=2.2)
-        p.label(sub, x1 - 16, y0 + 15, 13, DIM_INK, track=1.4, align="right", weight="SemiBold")
+        p.line([(x0 + 1, y0 + 30), (x1 - 1, y0 + 30)], "#a39a8b", 1)
+        p.line([(x0 + 1, y0 + 31), (x1 - 1, y0 + 31)], BORDER_HI, 1)
+        # Burnt-orange vintage accent pip
+        p.box((x0 + 14, y0 + 9, x0 + 18, y0 + 22), ACCENT, radius=1)
+        p.label(title, x0 + 28, y0 + 16, 15, INK, track=2.6)
+        p.label(sub, x1 - 16, y0 + 16, 12, DIM_INK, track=1.8, align="right")
 
-    # Status / Preview OLED bar (bottom left)
+    # 7. Bottom-left smoked-glass OLED status & preview monitor
     draw_oled_well(p, (47, 446, 665, 600))
-    p.box((50, 452, 52, 594), CYAN)
-    p.line([(65, 514), (650, 514)], "#16202a", 1)
+    p.box((51, 453, 54, 593), ACCENT, radius=1)
+    p.line([(65, 514), (650, 514)], "#23262c", 1)
 
-    # Subtle recessed target + transport deck (bottom right)
-    p.box((681, 446, 1233, 600), PANEL, "#262d38", radius=6)
-    p.line([(687, 447), (1227, 447)], "#313946", 1)
+    # 8. Bottom-right Target + Transport deck
+    p.box((682, 447, 1234, 601), None, BORDER_HI, radius=6)
+    p.box((681, 446, 1233, 600), PANEL, BORDER_DARK, radius=6)
 
     return p.render().convert("RGB")
 
 
+@lru_cache(maxsize=None)
+def load_ivory_knob(diameter):
+    knob_path = ASSETS / "knob_ivory_shell.png"
+    if not knob_path.is_file():
+        return None
+    im = Image.open(knob_path).convert("RGBA")
+    return im.resize((diameter, diameter), Image.Resampling.LANCZOS)
+
+
 def render_encoder_strip(frame_size, frames=128):
-    """Render a machined dark hardware encoder filmstrip with knurled edge, white indicator, and pale cyan LED ring."""
+    """Render fluted ivory ceramic shell encoder filmstrip with engraved dial ticks and fixed drop shadow."""
     s = frame_size
     ss = 2  # 2x supersampling
     S = s * ss
     cx = cy = S / 2.0
-    r_outer = S * 0.455
-    r_cap = S * 0.345
-    r_top = S * 0.285
+    r_arc = S * 0.455
+    r_dot = S * 0.448
+    knob_diam = int(round(S * 0.74))
+    knob_master = load_ivory_knob(knob_diam)
 
     bg_rgb = ImageColor.getrgb(PANEL)
-
-    # Pre-render static base (panel bg + unlit LED track + tick marks + drop shadow)
     base = Image.new("RGBA", (S, S), bg_rgb + (255,))
     bd = ImageDraw.Draw(base)
 
-    # Tick marks at min (135 deg), center (270 deg), max (45 deg) in PIL arc coords (0=3 o'clock, CW)
-    for deg in (135, 270, 405):
+    # 11 precision 80s engraved dial tick marks around the 270° sweep (135° to 405°)
+    for i in range(11):
+        deg = 135.0 + i * 27.0
         rad = math.radians(deg)
-        p0 = (cx + math.cos(rad) * (r_outer + 1), cy + math.sin(rad) * (r_outer + 1))
-        p1 = (cx + math.cos(rad) * (r_outer + 5), cy + math.sin(rad) * (r_outer + 5))
-        bd.line([p0, p1], fill="#4b5565", width=2)
+        is_major = i in (0, 5, 10)
+        if is_major:
+            # Burnt-orange major reference dots at min / center / max
+            dx = cx + math.cos(rad) * r_dot
+            dy = cy + math.sin(rad) * r_dot
+            dr = 3.2
+            bd.ellipse([dx - dr, dy - dr, dx + dr, dy + dr], fill=ACCENT)
+        else:
+            p0 = (cx + math.cos(rad) * (r_dot - 3.5), cy + math.sin(rad) * (r_dot - 3.5))
+            p1 = (cx + math.cos(rad) * (r_dot + 2.5), cy + math.sin(rad) * (r_dot + 2.5))
+            bd.line([p0, p1], fill="#5c5448", width=2)
 
-    # Unlit LED ring track (135° to 405° CW = 270° sweep)
-    arc_box = [cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer]
-    bd.arc(arc_box, start=135, end=405, fill="#242b35", width=5)
+    # Subtle recessed ring groove under the arc
+    arc_box = [cx - r_arc, cy - r_arc, cx + r_arc, cy + r_arc]
 
-    # Drop shadow under machined knob cap
-    sh_box = [cx - r_cap - 2, cy - r_cap + 4, cx + r_cap + 2, cy + r_cap + 8]
-    bd.ellipse(sh_box, fill=(6, 8, 11, 210))
-
-    # Knurled outer rim (36 subtle flutes)
-    knurl_box = [cx - r_cap, cy - r_cap, cx + r_cap, cy + r_cap]
-    bd.ellipse(knurl_box, fill="#191d23", outline="#0c0e12", width=2)
-    for k in range(36):
-        a = math.radians(k * 10)
-        x0 = cx + math.cos(a) * (r_top + 1)
-        y0 = cy + math.sin(a) * (r_top + 1)
-        x1 = cx + math.cos(a) * (r_cap - 1)
-        y1 = cy + math.sin(a) * (r_cap - 1)
-        col = "#2b323d" if k % 2 == 0 else "#101318"
-        bd.line([(x0, y0), (x1, y1)], fill=col, width=2)
-
-    # Brushed top cap with subtle top-lit shading
-    top_box = [cx - r_top, cy - r_top, cx + r_top, cy + r_top]
-    bd.ellipse(top_box, fill="#252b34", outline="#3c4553", width=2)
-    inner_box = [cx - r_top + 4, cy - r_top + 4, cx + r_top - 4, cy + r_top - 4]
-    bd.ellipse(inner_box, fill="#1f242c")
-    # Subtle top specular arc on cap
-    bd.arc([cx - r_top + 2, cy - r_top + 2, cx + r_top - 2, cy + r_top - 2],
-           start=205, end=335, fill="#495464", width=2)
+    # Soft static studio drop shadow below the ceramic knob (stays fixed while knob turns)
+    shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow)
+    sr = knob_diam * 0.48
+    sd.ellipse([cx - sr + 2, cy - sr + 7, cx + sr + 2, cy + sr + 9], fill=(38, 30, 22, 135))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=5))
+    base.alpha_composite(shadow)
 
     strip = Image.new("RGB", (s, s * frames), bg_rgb)
     for f in range(frames):
@@ -212,19 +307,28 @@ def render_encoder_strip(frame_size, frames=128):
         frame = base.copy()
         d = ImageDraw.Draw(frame)
 
-        # Pale cyan LED value arc + soft glow
+        # Crisp espresso-bronze value arc tracking the knob
         if t > 0.005:
-            d.arc([cx - r_outer - 1, cy - r_outer - 1, cx + r_outer + 1, cy + r_outer + 1],
-                  start=135, end=angle_deg, fill=(38, 102, 124, 150), width=9)
-            d.arc(arc_box, start=135, end=angle_deg, fill=CYAN, width=5)
+            d.arc(arc_box, start=135, end=angle_deg, fill="#6e503b", width=4)
+            # Small burnt-orange live tip dot
+            tip_rad = math.radians(angle_deg)
+            tx = cx + math.cos(tip_rad) * r_arc
+            ty = cy + math.sin(tip_rad) * r_arc
+            d.ellipse([tx - 3.2, ty - 3.2, tx + 3.2, ty + 3.2], fill=ACCENT)
 
-        # Fine white indicator line on the machined cap
-        rad = math.radians(angle_deg)
-        ix0 = cx + math.cos(rad) * (r_top * 0.25)
-        iy0 = cy + math.sin(rad) * (r_top * 0.25)
-        ix1 = cx + math.cos(rad) * (r_top * 0.90)
-        iy1 = cy + math.sin(rad) * (r_top * 0.90)
-        d.line([(ix0, iy0), (ix1, iy1)], fill="#f4f8fc", width=4)
+        if knob_master is not None:
+            # Pointer in knob_ivory_shell.png points straight up (270° in PIL coords);
+            # PIL rotate() is CCW, so delta = -(angle_deg - 270.0)
+            rot = knob_master.rotate(-(angle_deg - 270.0), resample=Image.Resampling.BICUBIC, expand=False)
+            ox = int(round(cx - rot.width / 2))
+            oy = int(round(cy - rot.height / 2))
+            frame.alpha_composite(rot, (ox, oy))
+        else:
+            r_cap = S * 0.34
+            d.ellipse([cx - r_cap, cy - r_cap, cx + r_cap, cy + r_cap], fill="#e8e2d5", outline="#8c8374", width=2)
+            rad = math.radians(angle_deg)
+            d.line([(cx + math.cos(rad) * r_cap * 0.25, cy + math.sin(rad) * r_cap * 0.25),
+                    (cx + math.cos(rad) * r_cap * 0.88, cy + math.sin(rad) * r_cap * 0.88)], fill="#3d2c1e", width=4)
 
         small = frame.resize((s, s), Image.Resampling.LANCZOS).convert("RGB")
         strip.paste(small, (0, f * s))
@@ -232,18 +336,20 @@ def render_encoder_strip(frame_size, frames=128):
 
 
 def hardware_button(size, label_text, led_off, led_on, active, text_size, bg=PANEL):
-    """Render a matte tactile hardware rubber keycap with backlit LED bar."""
+    """Render a sculpted dark-slate vintage hardware keycap inside a chamfered champagne cutout."""
     w, h = size
     p = Art(size, fill=ImageColor.getrgb(bg) + (255,))
-    # Recessed housing well
-    p.box((1, 1, w - 2, h - 2), "#090b0e", "#262d38", radius=6)
+    # Recessed aluminium cutout bezel
+    p.box((1, 1, w - 2, h - 2), "#14161a", "#9c9384", radius=6)
+    p.line([(5, h - 2), (w - 6, h - 2)], BORDER_HI, 1)
+
     top_y = 5 if active else 3
     bot_y = h - 4 if active else h - 6
-    body_col = "#242b35" if active else "#1b2028"
-    edge_col = "#3a4454" if active else "#2e3643"
+    body_col = "#363c44" if active else "#2a2f36"
+    edge_col = "#525a66" if active else "#3f4650"
     p.box((4, top_y, w - 5, bot_y), body_col, edge_col, radius=5)
-    # Top specular edge
-    p.line([(8, top_y + 1), (w - 9, top_y + 1)], "#434e60" if active else "#353e4c", 1)
+    # Top bevel catchlight on keycap
+    p.line([(8, top_y + 1), (w - 9, top_y + 1)], "#616a78" if active else "#4c5460", 1)
 
     # Horizontal backlit LED bar near top of keycap
     bar_w = min(46, w // 3)
@@ -251,42 +357,45 @@ def hardware_button(size, label_text, led_off, led_on, active, text_size, bg=PAN
     by0 = top_y + 7
     led_col = led_on if active else led_off
     if active:
-        p.box((bx0 - 3, by0 - 2, bx0 + bar_w + 3, by0 + 5), "#1c4a5c", radius=3)
+        p.box((bx0 - 3, by0 - 2, bx0 + bar_w + 3, by0 + 5), "#6e3318", radius=3)
     p.box((bx0, by0, bx0 + bar_w, by0 + 3), led_col, radius=2)
 
-    text_col = "#ffffff" if active else INK
-    p.label(label_text, w / 2, (top_y + bot_y) / 2 + 5, text_size, text_col, track=2.0, align="center")
+    text_col = "#ffffff" if active else KEY_TEXT
+    p.label(label_text, w / 2, (top_y + bot_y) / 2 + 5, text_size, text_col, track=2.2, align="center")
     return p.render().convert("RGB")
 
 
 def hardware_arrow(size, direction, active):
-    """Render a sleek dark tactile stepper arrow button with a crisp chevron."""
+    """Render a sculpted dark-slate stepper arrow button matching the smoked-glass OLED wells."""
     w, h = size
-    p = Art(size, fill=ImageColor.getrgb(LCD_BORDER) + (255,))
-    p.box((2, 2, w - 3, h - 3), "#232a34" if active else "#181d24",
-          "#3c4859" if active else "#2a313d", radius=4)
-    p.line([(6, 3), (w - 7, 3)], "#3c4859" if active else "#2d3542", 1)
+    p = Art(size, fill=ImageColor.getrgb("#0a0c0e") + (255,))
+    p.box((2, 2, w - 3, h - 3), "#383e47" if active else "#2a2f36",
+          "#58616e" if active else "#3e454f", radius=4)
+    p.line([(6, 3), (w - 7, 3)], "#66707f" if active else "#4e5663", 1)
     cx, cy = w / 2, h / 2
     dx = 6 if direction == "next" else -6
     pts = [(cx - dx, cy - 10), (cx + dx, cy), (cx - dx, cy + 10)]
-    p.line(pts, CYAN if active else "#cfd8e3", stroke=3)
+    p.line(pts, ACCENT_BRIGHT if active else "#e8e2d8", stroke=3)
     return p.render().convert("RGB")
 
 
 def hardware_led_toggle(size, active):
-    """Render a machined recessed LED toggle indicator (53x29)."""
+    """Render a tactile recessed vintage slide/rocker toggle with burnt-orange LED indicator (53x29)."""
     w, h = size
     p = Art(size, fill=ImageColor.getrgb(PANEL) + (255,))
-    # Recessed dark bezel
-    p.box((1, 1, w - 2, h - 2), "#0a0c10", "#2d3542", radius=5)
-    p.box((4, 4, w - 5, h - 5), "#151920", "#1f252f", radius=3)
-    # LED pill in center
-    lx0, ly0, lx1, ly1 = 11, 9, w - 12, h - 10
+    # Recessed dark metal housing inside champagne bezel
+    p.box((1, 1, w - 2, h - 2), "#191c20", "#9c9384", radius=6)
+    p.line([(5, h - 2), (w - 6, h - 2)], BORDER_HI, 1)
+    p.box((4, 4, w - 5, h - 5), "#121417", "#2b3038", radius=4)
+    # Physical slide cap (left = off, right = on with warm burnt-orange glow)
     if active:
-        p.box((lx0 - 3, ly0 - 2, lx1 + 3, ly1 + 2), "#1e566b", radius=4)
-        p.box((lx0, ly0, lx1, ly1), CYAN, "#a8eeff", radius=3)
+        p.box((7, 8, 22, h - 9), "#6e3318", radius=3)
+        p.box((9, 10, 20, h - 11), ACCENT_BRIGHT, radius=2)
+        p.box((w // 2 - 1, 5, w - 6, h - 6), "#3a4049", "#5c6470", radius=3)
+        p.line([(w // 2 + 2, 6), (w - 9, 6)], "#717b8a", 1)
     else:
-        p.box((lx0, ly0, lx1, ly1), "#242c36", "#313b47", radius=3)
+        p.box((6, 5, w // 2 + 1, h - 6), "#2e333b", "#4b525e", radius=3)
+        p.line([(9, 6), (w // 2 - 2, 6)], "#5d6675", 1)
     return p.render().convert("RGB")
 
 
@@ -309,11 +418,11 @@ def finish_skin(folder):
         binding = {"key": "Data", "value": f"Parameter {index[key]}"}
         return [c for c in deck if binding in c["handle remapping"]["map"]]
 
-    # 1. Night-mode hardware faceplate
+    # 1. Brushed champagne & walnut hardware faceplate
     bg_file = deck[0]["componentData"]["data"]["image"]
     faceplate().save(skin / bg_file)
 
-    # 2. Machined hardware encoder filmstrips (matching exact pixel dimensions)
+    # 2. Fluted ivory ceramic shell encoder filmstrips
     for strip_name in ("sh_knob_r48.png", "sh_knob_r44.png", "sh_knob_r42.png"):
         strip_path = skin / strip_name
         if strip_path.is_file():
@@ -322,14 +431,14 @@ def finish_skin(folder):
             frames = orig.height // frame_w
             render_encoder_strip(frame_w, frames).save(strip_path)
 
-    # 3. Hardware LED toggle (Tight Beats)
+    # 3. Hardware toggle (Tight Beats)
     for pill_name, active in (("sh_pill_off.png", False), ("sh_pill_on.png", True)):
         pill_path = skin / pill_name
         if pill_path.is_file():
             size = Image.open(pill_path).size
             hardware_led_toggle(size, active).save(pill_path)
 
-    # 4. Sleek stepper arrow buttons
+    # 4. Sculpted stepper arrow buttons
     for key, direction in (
         ("category_prev", "prev"), ("category_next", "next"),
         ("groove_prev", "prev"), ("groove_next", "next"),
@@ -346,12 +455,12 @@ def finish_skin(folder):
         if data.get("onImage") and data["onImage"] != data["offImage"]:
             hardware_arrow((w, h), direction, True).save(skin / data["onImage"])
 
-    # 5. Backlit hardware buttons (APPLY, UNDO, NEW SEED, RESCAN)
+    # 5. Backlit dark-slate hardware buttons (APPLY, UNDO, NEW SEED, RESCAN)
     button_styles = {
-        "apply": ("APPLY", CYAN_DIM, CYAN, 24, PANEL),
-        "undo": ("UNDO", "#4a5462", "#d8e2ec", 24, PANEL),
-        "hum_new_seed": ("NEW SEED", CYAN_DIM, CYAN, 15, PANEL),
-        "rescan": ("RESCAN", CYAN_DIM, CYAN, 16, DECK),
+        "apply": ("APPLY", ACCENT, ACCENT_BRIGHT, 24, PANEL),
+        "undo": ("UNDO", "#6e7682", "#f4efe6", 24, PANEL),
+        "hum_new_seed": ("NEW SEED", "#6e7682", ACCENT_BRIGHT, 15, PANEL),
+        "rescan": ("RESCAN", "#6e7682", ACCENT_BRIGHT, 16, DECK),
     }
     for key, (label_text, led_off, led_on, tsize, bg_col) in button_styles.items():
         found = controls(key)
