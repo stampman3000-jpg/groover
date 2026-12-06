@@ -19,11 +19,10 @@ The full 47-preset library, with a one-line feel note and Groove MIDI Dataset (C
    - Tap **New Seed** and confirm **Seed** changes to a new number; apply again and listen for a different pocket.
    - Now stack **Swing 62%** (Amount 100%) + Humaniser (**Timing 8t**, **Vel % 15%**, **Tight Beats ON**). Tap **Apply** twice, listen for swing + subtle human feel, then tap **Undo** twice and confirm one Undo restores the original straight notes.
 7. Try **Tracks 1–8** and **All** with populated tracks of different loop lengths, and repeat on a populated Clip Matrix row. Confirm that the preview names the active row, loop lengths stay intact, and Main notes are untouched when editing a Clip Matrix row.
-8. Test **User Grooves** directly on the MPC:
+8. Test **User Grooves** and subfolder grouping:
    - Check that Groover created a top-level `Groover/` folder on your drive (e.g. `/media/EOS_DIGITAL/Groover/`) containing `README.txt`.
-   - Copy a 1-, 2-, or 4-bar drum break `.wav` (for example a Recorder take), a `.mid` drum loop, and an Ableton `.agr` groove you own into that `Groover/` folder.
-   - Tap **RESCAN** in Groover (top right) and check the status line (`User grooves: N loaded, ... skipped`).
-   - Find them under **Other/User**. Confirm the `.wav` cached a `.json` next to it (reopening or rescanning a second time is instant). If a loop shows `?` and `Check tempo: guessed ...`, drop a `<name>.bpm` text file beside it (e.g. `92`) and tap **RESCAN** to pin the tempo.
-   - Audition the extracted WAV, `.mid`, and `.agr` grooves at **Amount 100%** and verify **Undo** restores the original pattern.
+   - Drop a `.json` template (for example extracted with **Groover Extract** on Mac), a `.mid` drum loop, and an Ableton `.agr` groove you own into `Groover/` — put one inside a subfolder like `Groover/MPC/`.
+   - Tap **RESCAN** in Groover (top right) and check the status line (`User grooves: N loaded, K skipped`).
+   - Find them under **Other/User**, sorted by folder then name (subfolder entries show with the folder prefix, e.g. `MPC: Swing 16-58`). Audition at **Amount 100%** and verify **Undo** restores the original pattern.
 9. Tap **Apply** once, then save and reopen the project while the preview is pending. Confirm that no edit was written on load, and that Category, Groove, Target, Amount, Velocity, and Humaniser settings all recall cleanly.
 10. Note what you heard and which MPC OS version you used.

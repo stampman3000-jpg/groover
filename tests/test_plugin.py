@@ -1,6 +1,5 @@
 """Host-level tests using the actual VST2 entry point and fake MPC bridge."""
 
-from array import array
 import copy
 import ctypes as ct
 import gzip
@@ -16,7 +15,6 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
-import wave
 
 from test_cli import FakeBridge
 
@@ -317,38 +315,37 @@ class PluginTest(unittest.TestCase):
         drive_groover = drive_root / "Groover"
         self.assertTrue(drive_groover.is_dir())
         self.assertTrue((drive_groover / "README.txt").is_file())
-        self.assertIn(".wav", (drive_groover / "README.txt").read_text())
+        readme_text = (drive_groover / "README.txt").read_text()
+        self.assertIn(".mid", readme_text)
+        self.assertIn(".agr", readme_text)
+        self.assertNotIn(".wav", readme_text)
 
-        # Drop a new groove + a bad file into the drive Groover/ folder and tap Rescan
-        data = json.loads((ROOT / "grooves" / "swing-62.json").read_text())
-        data["name"] = "Drive Pocket"
-        data.pop("category", None)
-        (drive_groover / "01-drive.json").write_text(json.dumps(data))
+        # Drop top-level + subfolder grooves + a bad file, then tap Rescan
+        def write_user(path, name):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = json.loads((ROOT / "grooves" / "swing-62.json").read_text())
+            data["name"] = name
+            data.pop("category", None)
+            path.write_text(json.dumps(data))
+
+        write_user(drive_groover / "01-drive.json", "Drive Pocket")
+        write_user(drive_groover / "MPC" / "swing-16-58.json", "Swing 16-58")
+        write_user(drive_groover / "AKAI" / "tight-16.json", "Tight 16")
         (drive_groover / "02-corrupt.json").write_text("{nope")
 
         host.tap("rescan")
-        self.wait_status(host, "User grooves: 1 loaded, 1 skipped")
+        self.wait_status(host, "User grooves: 3 loaded, 1 skipped")
         other_count = len(category_presets("other"))
+        # Sorted by folder (top-level first, then AKAI, then MPC) then name
         host.set("groove", other_count / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "Drive Pocket")
+        host.set("groove", (other_count + 1) / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "AKAI: Tight 16")
+        host.set("groove", (other_count + 2) / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "MPC: Swing 16-58")
 
-    def test_user_wav_mid_agr_import_caching_and_bad_files(self):
-        # 1. Synthetic swung 16th drum loop WAV (120 BPM, 1 bar = 2.0s at 16 kHz)
-        # Offbeat 16ths shifted +20 ms = +38 ticks at 120 BPM (960 PPQ)
-        rate = 16000
-        samples = array("h", [0]) * (2 * rate)
-        for step in range(16):
-            shift = int(0.020 * rate) if (step % 2 == 1) else 0
-            hit = step * (rate // 8) + shift
-            for i in range(40):
-                if hit + i < len(samples):
-                    samples[hit + i] = int(26000 * (-1) ** i * (1 - i / 40))
-        wav_path = self.grooves / "10-break.wav"
-        with wave.open(str(wav_path), "wb") as audio:
-            audio.setparams((1, 2, rate, len(samples), "NONE", "not compressed"))
-            audio.writeframes(samples.tobytes())
-
-        # 2. Synthetic Standard MIDI File (.mid) with +40 tick offbeat swing at 480 PPQ
+    def test_user_mid_agr_import_and_bad_files(self):
+        # 1. Synthetic Standard MIDI File (.mid) with +40 tick offbeat swing at 480 PPQ
         def vlq(n):
             out = [n & 0x7F]
             n >>= 7
@@ -369,7 +366,7 @@ class PluginTest(unittest.TestCase):
                 b"MTrk" + struct.pack(">I", len(events)) + bytes(events))
         (self.grooves / "20-loop.mid").write_bytes(midi)
 
-        # 3. Synthetic Ableton .agr (gzipped XML) with +50 tick offbeat swing
+        # 2. Synthetic Ableton .agr (gzipped XML) with +50 tick offbeat swing
         xml_notes = "".join(
             f'<MidiNoteEvent Time="{step * 0.25 + (50 / 960 if step % 2 == 1 else 0):.6f}" '
             f'Duration="0.125" Velocity="100" />'
@@ -382,30 +379,22 @@ class PluginTest(unittest.TestCase):
         ).encode("utf-8")
         (self.grooves / "30-ableton.agr").write_bytes(gzip.compress(agr_xml))
 
-        # 4. Corrupt files should be skipped cleanly without crashing
-        (self.grooves / "90-bad.wav").write_bytes(b"not a wav")
+        # 3. Corrupt .mid/.agr are skipped cleanly; .wav is ignored on MPC (use Mac droplet)
+        (self.grooves / "90-ignored.wav").write_bytes(b"not a wav")
         (self.grooves / "91-bad.mid").write_bytes(b"not a midi")
         (self.grooves / "92-bad.agr").write_bytes(b"\x1f\x8bcorrupt gzip")
 
         host = self.open()
-        self.assertIn("User grooves: 3 loaded, 3 skipped", host.display("preview"))
-        # WAV extraction cached a JSON beside the WAV
-        cache_json = self.grooves / "10-break.json"
-        self.assertTrue(cache_json.is_file())
-        cached = json.loads(cache_json.read_text())
-        self.assertGreater(cached["slots"][1]["offset_ticks"], 25)
+        self.assertIn("User grooves: 2 loaded, 2 skipped", host.display("preview"))
 
-        # All 3 imported grooves appear in Other/User after the factory 'other' presets
         other_count = len(category_presets("other"))
         host.set("groove", other_count / GROOVE_MAX)
-        self.assertEqual(host.display("groove"), "10-break")
-        host.set("groove", (other_count + 1) / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "20-loop")
-        host.set("groove", (other_count + 2) / GROOVE_MAX)
+        host.set("groove", (other_count + 1) / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "30-ableton")
 
         # Applying the imported .mid groove writes the expected +40 tick offset to the fake clip
-        host.set("groove", (other_count + 1) / GROOVE_MAX)
+        host.set("groove", other_count / GROOVE_MAX)
         host.set("amount", 100 / 200)
         host.set("velocity", 0)
         host.tap("apply")

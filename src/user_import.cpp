@@ -5,11 +5,9 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -23,13 +21,16 @@ namespace {
     throw std::runtime_error(msg);
 }
 
-std::string lower_ext(const fs::path &p) {
-    std::string ext = p.extension().string();
-    for (char &c : ext) {
+std::string to_lower(std::string s) {
+    for (char &c : s) {
         if (c >= 'A' && c <= 'Z')
             c = static_cast<char>(c - 'A' + 'a');
     }
-    return ext;
+    return s;
+}
+
+std::string lower_ext(const fs::path &p) {
+    return to_lower(p.extension().string());
 }
 
 std::string clean_stem(const fs::path &p) {
@@ -223,340 +224,6 @@ bool find_tag_value(const std::string &xml, const std::string &tag_name, double 
     return true;
 }
 
-// --- PCM WAV extractor (port of src/groove_extract.py) ---
-
-struct BandEnergy {
-    double low;
-    double mid;
-    double high;
-};
-
-struct WavAnalysis {
-    uint32_t rate = 0;
-    size_t frames = 0;
-    size_t hop = 1;
-    std::vector<BandEnergy> energy;
-};
-
-uint32_t read_le32(const uint8_t *p) {
-    return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
-           (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
-}
-
-uint16_t read_le16(const uint8_t *p) {
-    return static_cast<uint16_t>(p[0] | (static_cast<uint16_t>(p[1]) << 8));
-}
-
-WavAnalysis analyse_wav_file(const fs::path &path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
-        fail("could not open WAV " + path.string());
-    uint8_t riff[12];
-    in.read(reinterpret_cast<char *>(riff), 12);
-    if (in.gcount() != 12 || std::memcmp(riff, "RIFF", 4) != 0 || std::memcmp(riff + 8, "WAVE", 4) != 0)
-        fail("not a RIFF WAVE file");
-
-    uint16_t fmt_tag = 0, channels = 0, bits = 0;
-    uint32_t rate = 0;
-    bool have_fmt = false, have_data = false;
-    std::streampos data_pos = 0;
-    uint32_t data_size = 0;
-
-    while (in && !(have_fmt && have_data)) {
-        uint8_t hdr[8];
-        in.read(reinterpret_cast<char *>(hdr), 8);
-        if (in.gcount() != 8)
-            break;
-        const uint32_t chunk_size = read_le32(hdr + 4);
-        if (std::memcmp(hdr, "fmt ", 4) == 0 && chunk_size >= 16) {
-            std::vector<uint8_t> fmt(chunk_size);
-            in.read(reinterpret_cast<char *>(fmt.data()), chunk_size);
-            if (static_cast<uint32_t>(in.gcount()) != chunk_size)
-                fail("truncated WAV fmt chunk");
-            fmt_tag = read_le16(fmt.data());
-            channels = read_le16(fmt.data() + 2);
-            rate = read_le32(fmt.data() + 4);
-            bits = read_le16(fmt.data() + 14);
-            if (fmt_tag == 0xfffe && chunk_size >= 40)
-                fmt_tag = read_le16(fmt.data() + 24);
-            have_fmt = true;
-        } else if (std::memcmp(hdr, "data", 4) == 0) {
-            data_pos = in.tellg();
-            data_size = chunk_size;
-            have_data = true;
-            break;
-        } else {
-            in.seekg(chunk_size + (chunk_size & 1u), std::ios::cur);
-        }
-    }
-
-    if (!have_fmt || !have_data || fmt_tag != 1)
-        fail("unsupported WAV format (use uncompressed PCM WAV)");
-    const unsigned width = bits / 8;
-    if ((channels != 1 && channels != 2) || (width != 1 && width != 2 && width != 3 && width != 4) || rate < 8000)
-        fail("use mono or stereo 8/16/24/32-bit PCM WAV at >= 8 kHz");
-    const size_t frame_bytes = channels * width;
-    if (data_size == 0 || data_size % frame_bytes != 0)
-        fail("invalid WAV data size");
-    const size_t total_frames = data_size / frame_bytes;
-    if (total_frames > static_cast<size_t>(180) * rate)
-        fail("WAV exceeds 180 seconds");
-
-    in.seekg(data_pos);
-    const size_t hop = std::max<size_t>(1, static_cast<size_t>(std::llround(rate * 0.0005)));
-    constexpr double pi = 3.14159265358979323846;
-    const double low_alpha = -std::expm1(-2.0 * pi * 220.0 / rate);
-    const double upper_alpha = -std::expm1(-2.0 * pi * 2400.0 / rate);
-    double low[2] = {0.0, 0.0}, upper[2] = {0.0, 0.0};
-    double low_e = 0.0, mid_e = 0.0, high_e = 0.0;
-    const double scale = 1.0 / static_cast<double>(uint64_t{1} << (width * 8 - 1));
-
-    WavAnalysis out;
-    out.rate = rate;
-    out.frames = total_frames;
-    out.hop = hop;
-    out.energy.reserve(total_frames / hop + 2);
-
-    std::vector<uint8_t> raw(8192 * frame_bytes);
-    size_t remaining = total_frames;
-    size_t hop_frames = 0;
-    while (remaining > 0) {
-        const size_t batch = std::min<size_t>(remaining, 8192);
-        const size_t need = batch * frame_bytes;
-        in.read(reinterpret_cast<char *>(raw.data()), static_cast<std::streamsize>(need));
-        if (static_cast<size_t>(in.gcount()) != need)
-            fail("truncated WAV audio data");
-        const uint8_t *p = raw.data();
-        for (size_t f = 0; f < batch; ++f) {
-            for (unsigned ch = 0; ch < channels; ++ch) {
-                int32_t sample = 0;
-                if (width == 1) {
-                    sample = static_cast<int32_t>(p[0]) - 128;
-                } else if (width == 2) {
-                    sample = static_cast<int16_t>(read_le16(p));
-                } else if (width == 3) {
-                    int32_t v = static_cast<int32_t>(p[0] | (p[1] << 8) | (p[2] << 16));
-                    if (v & 0x800000)
-                        v |= ~0xffffff;
-                    sample = v;
-                } else {
-                    sample = static_cast<int32_t>(read_le32(p));
-                }
-                p += width;
-                const double val = static_cast<double>(sample) * scale;
-                low[ch] += low_alpha * (val - low[ch]);
-                upper[ch] += upper_alpha * (val - upper[ch]);
-                const double lo = low[ch];
-                const double mid = upper[ch] - lo;
-                const double hi = val - upper[ch];
-                low_e += lo * lo;
-                mid_e += mid * mid;
-                high_e += hi * hi;
-            }
-            ++hop_frames;
-            if (hop_frames == hop) {
-                const double div = static_cast<double>(hop_frames * channels);
-                out.energy.push_back({std::sqrt(low_e / div), std::sqrt(mid_e / div), std::sqrt(high_e / div)});
-                low_e = mid_e = high_e = 0.0;
-                hop_frames = 0;
-            }
-        }
-        remaining -= batch;
-    }
-    if (hop_frames > 0) {
-        const double div = static_cast<double>(hop_frames * channels);
-        out.energy.push_back({std::sqrt(low_e / div), std::sqrt(mid_e / div), std::sqrt(high_e / div)});
-    }
-    return out;
-}
-
-struct Onset {
-    double frame;
-    double strength;
-};
-
-std::vector<Onset> detect_wav_onsets(const WavAnalysis &wav) {
-    if (wav.energy.empty())
-        return {};
-    double peaks[3] = {0.0, 0.0, 0.0};
-    for (const auto &e : wav.energy) {
-        peaks[0] = std::max(peaks[0], e.low);
-        peaks[1] = std::max(peaks[1], e.mid);
-        peaks[2] = std::max(peaks[2], e.high);
-    }
-    if (std::max({peaks[0], peaks[1], peaks[2]}) < 0.0003)
-        return {};
-
-    const double rate = static_cast<double>(wav.rate);
-    const double hop = static_cast<double>(wav.hop);
-    const double release = std::exp(-hop / (rate * 0.025));
-    const size_t lookback = std::max<size_t>(1, static_cast<size_t>(std::llround(0.003 * rate / hop)));
-    const size_t backtrack = std::max<size_t>(1, static_cast<size_t>(std::llround(0.012 * rate / hop)));
-    const size_t refractory = std::max<size_t>(1, static_cast<size_t>(std::llround(0.021 * rate / hop)));
-    const size_t loud_win = std::max<size_t>(1, static_cast<size_t>(std::llround(0.018 * rate / hop)));
-    const double floor_v[3] = {
-        std::max(peaks[0] * 0.055, 0.0003),
-        std::max(peaks[1] * 0.055, 0.0003),
-        std::max(peaks[2] * 0.055, 0.0003)
-    };
-
-    std::vector<std::array<double, 3>> env(lookback, {0.0, 0.0, 0.0});
-    env.reserve(lookback + wav.energy.size());
-    std::vector<std::pair<double, int>> novelty;
-    novelty.reserve(wav.energy.size());
-
-    for (size_t i = 0; i < wav.energy.size(); ++i) {
-        const auto &prev = env.back();
-        const auto &base = env[i];
-        const double lv[3] = {wav.energy[i].low, wav.energy[i].mid, wav.energy[i].high};
-        std::array<double, 3> cur{};
-        int best_band = 0;
-        double best_score = -1e9;
-        for (int b = 0; b < 3; ++b) {
-            cur[b] = std::max(lv[b], prev[b] * release);
-            const double sc = (cur[b] - base[b]) / (floor_v[b] + base[b]);
-            if (sc > best_score) {
-                best_score = sc;
-                best_band = b;
-            }
-        }
-        env.push_back(cur);
-        novelty.push_back({best_score, best_band});
-    }
-
-    struct Peak { size_t idx; double score; int band; };
-    std::vector<Peak> found;
-    for (size_t i = 0; i < novelty.size(); ++i) {
-        const double sc = novelty[i].first;
-        const double prev = i ? novelty[i - 1].first : 0.0;
-        const double next = (i + 1 < novelty.size()) ? novelty[i + 1].first : 0.0;
-        if (sc < 0.65 || sc < prev || sc <= next)
-            continue;
-        if (!found.empty() && i - found.back().idx < refractory) {
-            if (sc > found.back().score)
-                found.back() = {i, sc, novelty[i].second};
-        } else {
-            found.push_back({i, sc, novelty[i].second});
-        }
-    }
-
-    std::vector<Onset> onsets;
-    onsets.reserve(found.size());
-    for (const auto &pk : found) {
-        const size_t end = pk.idx + lookback;
-        const size_t start = end > backtrack ? end - backtrack : 0;
-        double base_min = env[start][pk.band];
-        for (size_t j = start + 1; j <= end; ++j)
-            base_min = std::min(base_min, env[j][pk.band]);
-        const double thresh = base_min + (env[end][pk.band] - base_min) * 0.08;
-        size_t onset = end;
-        while (onset > start && env[onset - 1][pk.band] > thresh)
-            --onset;
-        onset = onset > lookback ? onset - lookback : 0;
-        double local_pk = 0.0;
-        const size_t hi = std::min(wav.energy.size(), onset + loud_win);
-        for (size_t j = onset; j < hi; ++j) {
-            const auto &e = wav.energy[j];
-            local_pk = std::max(local_pk, std::sqrt(e.low * e.low + e.mid * e.mid + e.high * e.high));
-        }
-        onsets.push_back({static_cast<double>(onset * wav.hop), local_pk});
-    }
-    return onsets;
-}
-
-double grid_score_wav(const std::vector<Onset> &onsets, double rate, double bpm, unsigned bars, unsigned resolution) {
-    if (onsets.empty())
-        return 0.0;
-    const double scale = bpm * resolution / (240.0 * rate);
-    std::vector<double> gains;
-    gains.reserve(onsets.size());
-    for (const auto &o : onsets)
-        gains.push_back(o.strength);
-    const double ref = std::max(1e-9, median_val(gains));
-    const unsigned slot_count = bars * resolution;
-    std::vector<bool> seen(slot_count, false);
-    unsigned unique_slots = 0;
-    double wsum = 0.0, fsum = 0.0;
-    for (const auto &o : onsets) {
-        const double phase = o.frame * scale;
-        const long long slot = static_cast<long long>(std::floor(phase + 0.5));
-        const unsigned idx = static_cast<unsigned>(((slot % slot_count) + slot_count) % slot_count);
-        if (!seen[idx]) {
-            seen[idx] = true;
-            ++unique_slots;
-        }
-        const double w = std::min(2.0, o.strength / ref);
-        fsum += (1.0 - 2.0 * std::abs(phase - slot)) * w;
-        wsum += w;
-    }
-    return (wsum > 0.0 ? fsum / wsum : 0.0) * std::min(1.0, static_cast<double>(unique_slots) / (4.0 * bars));
-}
-
-double fit_drift_wav(const std::vector<Onset> &onsets, double rate, double bpm, double duration, double grid_ticks) {
-    const double tpf = GROOVE_PPQ * bpm / (60.0 * rate);
-    const double total_ticks = duration * tpf;
-    std::vector<double> gains;
-    for (const auto &o : onsets)
-        gains.push_back(o.strength);
-    const double ref = std::max(1e-9, median_val(gains));
-
-    struct Pt { double phase; double away; double w; };
-    std::vector<Pt> pts, quarters;
-    for (const auto &o : onsets) {
-        const double phase = o.frame / duration;
-        if (phase < 0.0 || phase > 1.0)
-            continue;
-        const double nom = o.frame * tpf;
-        const double grid = std::floor(nom / grid_ticks + 0.5) * grid_ticks;
-        Pt pt{phase, grid - nom, std::min(o.strength / ref, 2.0)};
-        pts.push_back(pt);
-        if (static_cast<long long>(std::llround(grid)) % GROOVE_PPQ == 0)
-            quarters.push_back(pt);
-    }
-    if (quarters.size() >= 6 && quarters.back().phase - quarters.front().phase >= 0.65)
-        pts = quarters;
-    if (pts.size() < 6 || pts.back().phase - pts.front().phase < 0.65)
-        return 0.0;
-
-    double power = 0.0, num = 0.0, orig = 0.0;
-    for (const auto &pt : pts) {
-        const double shape = pt.phase * (pt.phase - 1.0);
-        power += pt.w * shape * shape;
-        num += pt.w * shape * pt.away;
-        orig += pt.w * pt.away * pt.away;
-    }
-    if (power <= 1e-12)
-        return 0.0;
-    const double bend = num / power;
-    double resid = 0.0;
-    for (const auto &pt : pts) {
-        const double shape = pt.phase * (pt.phase - 1.0);
-        const double err = pt.away - bend * shape;
-        resid += pt.w * err * err;
-    }
-    if (resid >= orig * 0.60 || std::abs(bend) < 12.0)
-        return 0.0;
-    return 200.0 * bend / total_ticks;
-}
-
-bool read_bpm_sidecar(const fs::path &wav_file, double &bpm_out, unsigned &bars_out) {
-    fs::path sidecar = wav_file;
-    sidecar.replace_extension(".bpm");
-    if (!fs::is_regular_file(sidecar))
-        return false;
-    std::ifstream in(sidecar);
-    if (!in)
-        return false;
-    double b = 0.0;
-    unsigned bars = 0;
-    if (!(in >> b) || b < 30.0 || b > 300.0)
-        return false;
-    if (in >> bars && (bars == 1 || bars == 2 || bars == 4))
-        bars_out = bars;
-    bpm_out = b;
-    return true;
-}
-
 } // namespace
 
 ImportedGroove read_midi_groove(const fs::path &file) {
@@ -640,7 +307,7 @@ ImportedGroove read_midi_groove(const fs::path &file) {
         fail("no note events in MIDI file");
     const unsigned bars = infer_bars_from_ticks(max_tick);
     GrooveTemplate tpl = build_template_from_hits(hits, bars, 16);
-    return {{file, clean_stem(file), "other", tpl, "MIDI", ""}, ""};
+    return {{file, clean_stem(file), "other", tpl, "MIDI", ""}, "", file.filename().string()};
 }
 
 ImportedGroove read_agr_groove(const fs::path &file) {
@@ -693,252 +360,85 @@ ImportedGroove read_agr_groove(const fs::path &file) {
         bars = 1;
 
     GrooveTemplate tpl = build_template_from_hits(hits, bars, 16, timing_amt, velocity_amt);
-    return {{file, clean_stem(file), "other", tpl, "Ableton AGR", ""}, ""};
+    return {{file, clean_stem(file), "other", tpl, "Ableton AGR", ""}, "", file.filename().string()};
 }
 
-ImportedGroove extract_wav_groove(const fs::path &wav_file, double host_bpm) {
-    fs::path cache = wav_file;
-    cache.replace_extension(".json");
-    fs::path sidecar = wav_file;
-    sidecar.replace_extension(".bpm");
-
-    // Reuse cached JSON if it is newer than both the WAV and any .bpm sidecar
-    std::error_code ec;
-    if (fs::is_regular_file(cache, ec)) {
-        const auto cache_time = fs::last_write_time(cache, ec);
-        const auto wav_time = fs::last_write_time(wav_file, ec);
-        bool fresh = !ec && cache_time >= wav_time;
-        if (fresh && fs::is_regular_file(sidecar, ec)) {
-            const auto bpm_time = fs::last_write_time(sidecar, ec);
-            fresh = !ec && cache_time >= bpm_time;
-        }
-        if (fresh) {
-            try {
-                auto g = read_groove(cache);
-                std::string warn;
-                const Json j = read_json(cache, 256 * 1024);
-                if (j.contains("warning") && j["warning"].is_string())
-                    warn = j["warning"].get<std::string>();
-                return {std::move(g), std::move(warn)};
-            } catch (const std::exception &) {
-                // Corrupt cache — fall through and re-extract
-            }
-        }
-    }
-
-    const WavAnalysis wav = analyse_wav_file(wav_file);
-    const auto raw_onsets = detect_wav_onsets(wav);
-    if (raw_onsets.size() < 2)
-        fail("too few drum transients in WAV");
-
-    double max_strength = 0.0;
-    for (const auto &o : raw_onsets)
-        max_strength = std::max(max_strength, o.strength);
-    double downbeat = raw_onsets.front().frame;
-    for (const auto &o : raw_onsets) {
-        if (o.strength >= max_strength * 0.40) {
-            downbeat = o.frame;
-            break;
-        }
-    }
-
-    const double duration = static_cast<double>(wav.frames) - downbeat;
-    if (duration <= 0.0)
-        fail("invalid WAV downbeat");
-
-    std::vector<Onset> shifted;
-    shifted.reserve(raw_onsets.size());
-    for (const auto &o : raw_onsets) {
-        if (o.frame >= downbeat - wav.rate * 0.05)
-            shifted.push_back({o.frame - downbeat, o.strength});
-    }
-    if (shifted.size() < 2)
-        fail("too few onsets after downbeat");
-
-    double bpm = 0.0;
-    unsigned bars = 0;
-    double confidence = 1.0;
-    const bool has_override = read_bpm_sidecar(wav_file, bpm, bars);
-    if (has_override) {
-        if (bars == 0) {
-            // Pick best bar count (1, 2, 4) for the given BPM and duration
-            const double est_bars = (duration / wav.rate) * (bpm / 240.0);
-            if (est_bars >= 3.0) bars = 4;
-            else if (est_bars >= 1.5) bars = 2;
-            else bars = 1;
-        }
-        confidence = grid_score_wav(shifted, wav.rate, bpm, bars, 16);
-    } else {
-        struct Cand { unsigned bars; double bpm; double score; };
-        std::vector<Cand> cands;
-        for (unsigned b : {1u, 2u, 4u}) {
-            const double cand_bpm = 240.0 * b * wav.rate / duration;
-            if (cand_bpm >= 30.0 && cand_bpm <= 300.0) {
-                const double sc = grid_score_wav(shifted, wav.rate, cand_bpm, b, 16);
-                cands.push_back({b, cand_bpm, sc});
-            }
-        }
-        if (cands.empty())
-            fail("WAV duration outside 30-300 BPM for 1, 2, or 4 bars");
-        double best_score = -1e9;
-        for (const auto &c : cands)
-            best_score = std::max(best_score, c.score);
-
-        // Resolve ambiguity using host_bpm hint (closest log-ratio among near-top candidates)
-        const double hint = (host_bpm >= 40.0 && host_bpm <= 260.0) ? host_bpm : 120.0;
-        const Cand *chosen = &cands.front();
-        double best_dist = 1e9;
-        for (const auto &c : cands) {
-            if (c.score >= best_score - 0.07) {
-                const double dist = std::abs(std::log2(c.bpm / hint));
-                if (dist < best_dist) {
-                    best_dist = dist;
-                    chosen = &c;
-                }
-            }
-        }
-        bpm = chosen->bpm;
-        bars = chosen->bars;
-        confidence = chosen->score;
-    }
-
-    const double grid_ticks = static_cast<double>(GROOVE_TICKS_PER_BAR) / 16.0;
-    const double drift = fit_drift_wav(shifted, wav.rate, bpm, duration, grid_ticks);
-    const double tpf = GROOVE_PPQ * bpm / (60.0 * wav.rate);
-    const unsigned slot_count = bars * 16;
-
-    std::vector<std::vector<std::pair<double, double>>> bins(slot_count);
-    std::vector<double> louds;
-    for (const auto &o : shifted)
-        louds.push_back(o.strength);
-    const double ref_loud = std::max(1e-9, median_val(louds));
-
-    for (const auto &o : shifted) {
-        double ticks = o.frame * tpf;
-        const double phase = std::clamp(o.frame / duration, 0.0, 1.0);
-        ticks += duration * tpf * drift / 200.0 * phase * (phase - 1.0);
-        const long long nearest = static_cast<long long>(std::floor(ticks / grid_ticks + 0.5));
-        const unsigned slot = static_cast<unsigned>(((nearest % slot_count) + slot_count) % slot_count);
-        bins[slot].push_back({ticks - nearest * grid_ticks, o.strength});
-    }
-
-    GrooveTemplate tpl{};
-    tpl.bars = bars;
-    tpl.resolution = 16;
-    const int max_offset = static_cast<int>(grid_ticks / 2.0) - 1;
-    for (unsigned i = 0; i < slot_count; ++i) {
-        int32_t offset = 0;
-        uint16_t vel_pct = 100;
-        if (!bins[i].empty()) {
-            double wsum = 0.0, vsum = 0.0, lsum = 0.0;
-            for (const auto &[t, str] : bins[i]) {
-                const double w = str / ref_loud;
-                vsum += t * w;
-                wsum += w;
-                lsum += str;
-            }
-            offset = static_cast<int32_t>(std::lround(wsum > 0.0 ? vsum / wsum : 0.0));
-            offset = std::clamp(offset, -max_offset, max_offset);
-            const double avg_l = lsum / static_cast<double>(bins[i].size());
-            vel_pct = static_cast<uint16_t>(std::clamp<long>(std::lround(100.0 * std::sqrt(avg_l / ref_loud)), 50, 150));
-        }
-        tpl.slots[i] = {offset, vel_pct, 100};
-    }
-
-    std::string name = clean_stem(wav_file);
-    std::string warning;
-    if (!has_override && confidence < 0.60) {
-        name += " ?";
-        char wbuf[96];
-        std::snprintf(wbuf, sizeof wbuf, "Check tempo: guessed %d BPM, %u bar%s",
-                      static_cast<int>(std::lround(bpm)), bars, bars == 1 ? "" : "s");
-        warning = wbuf;
-    } else if (std::abs(drift) > 1.0) {
-        char wbuf[96];
-        std::snprintf(wbuf, sizeof wbuf, "Tempo drift %.1f%% (%d BPM, %u bar%s)",
-                      drift, static_cast<int>(std::lround(bpm)), bars, bars == 1 ? "" : "s");
-        warning = wbuf;
-    }
-
-    // Cache extracted JSON beside the WAV (best-effort; read-only media won't fail load)
-    try {
-        Json slots_json = Json::array();
-        for (unsigned i = 0; i < slot_count; ++i) {
-            slots_json.push_back({{"offset_ticks", tpl.slots[i].offset_ticks},
-                                  {"velocity_pct", tpl.slots[i].velocity_pct}});
-        }
-        Json cached = {
-            {"version", 1},
-            {"name", name},
-            {"category", "other"},
-            {"source", "WAV extract"},
-            {"bars", bars},
-            {"resolution", 16},
-            {"slots", std::move(slots_json)}
-        };
-        if (!warning.empty())
-            cached["warning"] = warning;
-        std::ofstream out(cache, std::ios::trunc);
-        if (out)
-            out << cached.dump(2) << '\n';
-    } catch (const std::exception &) {
-        // Ignore cache write failure
-    }
-
-    return {{wav_file, name, "other", tpl, "WAV extract", ""}, warning};
-}
-
-UserScanResult scan_user_directory(const fs::path &directory, double host_bpm, size_t max_count) {
+UserScanResult scan_user_directory(const fs::path &directory, size_t max_count) {
     UserScanResult result;
-    if (!fs::exists(directory))
+    std::error_code ec;
+    if (directory.empty() || !fs::is_directory(directory, ec))
         return result;
 
-    std::vector<fs::path> entries;
-    for (const auto &entry : fs::directory_iterator(directory)) {
-        std::error_code ec;
-        if (!fs::is_regular_file(entry.symlink_status(ec)))
-            continue;
-        const std::string ext = lower_ext(entry.path());
-        if (ext == ".json" || ext == ".wav" || ext == ".mid" || ext == ".midi" || ext == ".agr")
-            entries.push_back(entry.path());
-    }
-    std::sort(entries.begin(), entries.end());
+    struct FoundFile {
+        fs::path path;
+        std::string folder;
+        std::string rel_id;
+    };
+    std::vector<FoundFile> entries;
 
-    // Process WAV files first so their cached .json is refreshed if needed,
-    // and skip any .json that is simply the cache for a co-located .wav.
-    std::vector<fs::path> wav_stems;
-    for (const auto &p : entries) {
-        if (lower_ext(p) == ".wav")
-            wav_stems.push_back(p.stem());
-    }
+    auto collect = [&](auto &&self, const fs::path &dir, const std::string &folder, int depth) -> void {
+        if (depth > 2)
+            return;
+        std::error_code it_ec;
+        for (const auto &entry : fs::directory_iterator(dir, it_ec)) {
+            if (it_ec)
+                break;
+            std::error_code st_ec;
+            const auto st = entry.symlink_status(st_ec);
+            if (st_ec)
+                continue;
+            const std::string fname = entry.path().filename().string();
+            if (fname.empty() || fname[0] == '.')
+                continue;
+            if (fs::is_regular_file(st)) {
+                const std::string ext = lower_ext(entry.path());
+                if (ext == ".json" || ext == ".mid" || ext == ".midi" || ext == ".agr") {
+                    std::string rel = folder.empty() ? fname : (folder + "/" + fname);
+                    entries.push_back({entry.path(), folder, std::move(rel)});
+                }
+            } else if (fs::is_directory(st) && depth < 2) {
+                std::string next_folder = folder.empty() ? fname : (folder + "/" + fname);
+                self(self, entry.path(), next_folder, depth + 1);
+            }
+        }
+    };
+    collect(collect, directory, "", 0);
 
-    for (const auto &file : entries) {
+    for (const auto &f : entries) {
         if (result.grooves.size() >= max_count)
             break;
-        const std::string ext = lower_ext(file);
-        if (ext == ".json" &&
-            std::find(wav_stems.begin(), wav_stems.end(), file.stem()) != wav_stems.end()) {
-            continue; // Handled via extract_wav_groove(stem.wav) which reads/updates this cache
-        }
+        const std::string ext = lower_ext(f.path);
         try {
             ImportedGroove item;
             if (ext == ".json") {
-                item.groove = read_groove(file);
-            } else if (ext == ".wav") {
-                item = extract_wav_groove(file, host_bpm);
+                item.groove = read_groove(f.path);
             } else if (ext == ".mid" || ext == ".midi") {
-                item = read_midi_groove(file);
+                item = read_midi_groove(f.path);
             } else if (ext == ".agr") {
-                item = read_agr_groove(file);
+                item = read_agr_groove(f.path);
             } else {
                 continue;
             }
-            if (!item.warning.empty() && result.warning.empty())
-                result.warning = item.warning;
+            item.folder = f.folder;
+            item.rel_id = f.rel_id;
+            if (!f.folder.empty())
+                item.groove.name = f.folder + ": " + item.groove.name;
             result.grooves.push_back(std::move(item));
         } catch (const std::exception &) {
             ++result.skipped;
         }
     }
+
+    std::sort(result.grooves.begin(), result.grooves.end(), [](const ImportedGroove &a, const ImportedGroove &b) {
+        const auto fa = to_lower(a.folder);
+        const auto fb = to_lower(b.folder);
+        if (fa != fb)
+            return fa < fb;
+        const auto na = to_lower(a.groove.name);
+        const auto nb = to_lower(b.groove.name);
+        if (na != nb)
+            return na < nb;
+        return a.rel_id < b.rel_id;
+    });
     return result;
 }

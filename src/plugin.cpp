@@ -26,7 +26,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr int user_limit = 128;
+constexpr size_t user_limit = 512;
 constexpr int last_fallback_target = 10;
 constexpr int category_count = 7;
 constexpr int state_version = 3;
@@ -72,14 +72,12 @@ void ensure_drive_readme(const fs::path &dir) {
         if (out) {
             out << "Groover User Grooves\n"
                 << "====================\n\n"
-                << "Drop any of these files into this folder, then tap RESCAN in Groover\n"
-                << "(or reopen the plugin). Your grooves appear under Other/User.\n\n"
-                << "  .wav   1-, 2-, or 4-bar drum loops, breaks, or Recorder takes\n"
-                << "         (Groover caches a .json next to each .wav for fast reloads.\n"
-                << "          Add a <name>.bpm file like '92' or '92 2' to override BPM.)\n"
+                << "Drop any of these files into this folder (or subfolders to group them),\n"
+                << "then tap RESCAN in Groover. Your grooves appear under Other/User.\n"
+                << "Subfolder names show as a prefix (e.g. MPC/Swing.mid -> \"MPC: Swing\").\n\n"
+                << "  .json  Groover JSON templates (including from Mac Groover Extract)\n"
                 << "  .mid   Standard MIDI drum loops\n"
-                << "  .agr   Ableton groove files you own\n"
-                << "  .json  Groover JSON templates\n";
+                << "  .agr   Ableton groove files you own\n";
         }
     }
 }
@@ -131,7 +129,7 @@ enum Action : unsigned { none, apply, undo };
 struct UserPreset {
     uint32_t id;
     UserGroove groove;
-    std::string warning;
+    std::string folder;
 };
 
 struct LiveTrack {
@@ -145,7 +143,6 @@ struct Preset {
     const char *name;
     int category;
     const GrooveTemplate *pattern;
-    const char *warning;
 };
 
 struct Preparation {
@@ -259,11 +256,11 @@ Preset Plugin::preset_locked(int index) const {
     const int builtins = static_cast<int>(groove_preset_count);
     if (index < builtins) {
         const auto &factory = groove_presets[index];
-        return {preset_id(factory.id), factory.name, category_index(factory.category), &factory.pattern, ""};
+        return {preset_id(factory.id), factory.name, category_index(factory.category), &factory.pattern};
     }
     const auto &user = users_[index - builtins];
     return {user.id, user.groove.name.c_str(), category_index(user.groove.category.c_str()),
-            &user.groove.pattern, user.warning.c_str()};
+            &user.groove.pattern};
 }
 
 int Plugin::index_of_locked(uint32_t id) const {
@@ -612,21 +609,17 @@ void Plugin::status(const char *text, const char *preview) {
 std::string Plugin::scan(bool explicit_rescan) {
     ensure_drive_readme(drive_directory_);
     unsigned skipped = 0;
-    unsigned needs_tempo = 0;
-    std::string first_warning;
     std::vector<UserPreset> fresh;
-    const double host_bpm = bpm_.load(std::memory_order_relaxed);
     auto scan_dir = [&](const fs::path &dir) {
         if (dir.empty() || stop_ || fresh.size() >= user_limit)
             return;
-        auto found = scan_user_directory(dir, host_bpm, user_limit - fresh.size());
+        auto found = scan_user_directory(dir, user_limit - fresh.size());
         skipped += found.skipped;
-        if (first_warning.empty() && !found.warning.empty())
-            first_warning = found.warning;
         for (auto &item : found.grooves) {
             if (stop_ || fresh.size() >= user_limit)
                 break;
-            const uint32_t id = hash_id(item.groove.file.filename().c_str(), hash_id("user:"));
+            const std::string key = item.rel_id.empty() ? item.groove.file.filename().string() : item.rel_id;
+            const uint32_t id = hash_id(key.c_str(), hash_id("user:"));
             const bool dup_fresh = std::any_of(fresh.begin(), fresh.end(),
                                                [&](const auto &other) { return id == other.id; });
             bool dup_builtin = false;
@@ -639,15 +632,28 @@ std::string Plugin::scan(bool explicit_rescan) {
             if (dup_fresh || dup_builtin) {
                 ++skipped;
             } else {
-                if (item.warning.rfind("Check tempo", 0) == 0)
-                    ++needs_tempo;
-                fresh.push_back({id, std::move(item.groove), std::move(item.warning)});
+                fresh.push_back({id, std::move(item.groove), std::move(item.folder)});
             }
         }
     };
     scan_dir(drive_directory_);
     scan_dir(directory_);
     scan_dir(legacy_directory_);
+
+    auto lower_copy = [](std::string s) {
+        for (char &c : s) {
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+        }
+        return s;
+    };
+    std::sort(fresh.begin(), fresh.end(), [&](const UserPreset &a, const UserPreset &b) {
+        const auto fa = lower_copy(a.folder);
+        const auto fb = lower_copy(b.folder);
+        if (fa != fb)
+            return fa < fb;
+        return lower_copy(a.groove.name) < lower_copy(b.groove.name);
+    });
 
     const size_t loaded = fresh.size();
     {
@@ -657,22 +663,16 @@ std::string Plugin::scan(bool explicit_rescan) {
 
     char summary[112] = "";
     if (loaded > 0 || skipped > 0 || explicit_rescan) {
-        if (needs_tempo > 0) {
-            snprintf(summary, sizeof summary, "User grooves: %zu loaded, %u needs tempo check, %u skipped",
-                     loaded, needs_tempo, skipped);
-        } else {
-            snprintf(summary, sizeof summary, "User grooves: %zu loaded, %u skipped",
-                     loaded, skipped);
-        }
+        snprintf(summary, sizeof summary, "User grooves: %zu loaded, %u skipped", loaded, skipped);
     }
     if (explicit_rescan) {
         engine_changed_mask_.fetch_or(changed_groove_bit, std::memory_order_relaxed);
         if (!bridge_available_.load(std::memory_order_acquire))
             status(no_bridge_msg, summary);
         else
-            status(summary, first_warning.c_str());
+            status(summary);
     }
-    return summary[0] ? std::string(summary) : first_warning;
+    return summary;
 }
 
 bool Plugin::refresh_tracks(Bridge &bridge, bool initial) {
@@ -887,7 +887,6 @@ void Plugin::work() {
     library_ready_.store(true, std::memory_order_release);
     Preparation staged;
     auto last_poll = Clock::now();
-    uint32_t last_shown_selection = selection_.load();
     bool was_bridge_ok = bridge_ok;
     while (!stop_) {
         try {
@@ -910,20 +909,6 @@ void Plugin::work() {
                 if (can_confirm_.exchange(ticket) != ticket)
                     status(staged.action == apply ? "Tap Apply again to write" : "Tap Undo again to restore",
                            staged.preview.data());
-            }
-
-            const uint32_t cur_sel = selection_.load();
-            if (staged.action == none && !writing_ && cur_sel != last_shown_selection) {
-                last_shown_selection = cur_sel;
-                std::string warn;
-                {
-                    std::lock_guard<std::mutex> ulock(users_lock_);
-                    const int idx = index_of_locked(cur_sel);
-                    if (idx >= 0 && preset_locked(idx).warning && preset_locked(idx).warning[0])
-                        warn = preset_locked(idx).warning;
-                }
-                if (!warn.empty())
-                    status(bridge_available_.load() ? "Ready" : no_bridge_msg, warn.c_str());
             }
 
             if (staged.action == none && !writing_ && mailbox_.load() == 0 && (now - last_poll) >= 500ms) {
