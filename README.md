@@ -1,6 +1,23 @@
-# Groove
+# Groove 1.0.0 candidate
 
-Groove gives MPC note clips a reusable feel. Pick a preset or extract the timing and accents from a drum loop, preview what will move, then apply it to one track, a selection, or every populated note track in the chosen row. Groove works with MPC Clip Bridge 1.4.0 on a rooted MPC. The target for the first listen test is a Gen 1 MPC One on MPC OS 3.10.1.12.
+Groove gives MPC note clips a reusable feel. Drag the hats a little late, push a backbeat, or borrow the timing and accents from a drum loop. Pick a preset or load your own groove in the MPC insert, then audition the edit and undo it with two taps. Groove works with MPC Clip Bridge 1.4.0 on a rooted MPC. The first listen test targets a Gen 1 MPC One on MPC OS 3.10.1.12.
+
+## Play with a groove on the MPC
+
+1. Unzip the candidate for your device. Copy the whole `Stampman3000 - VST - Groove` folder into `VST2 Plugins` at the root of the drive. Use armv7 for the original MPC One and aarch64 for Gen 2.
+2. Open a scratch project with a drum pattern. Add Groove as an insert and pick **Swing 58%** with the template arrows. The four Q-Links select **Groove**, **Amount**, **Target**, and **Velocity**.
+3. Set **Target** to **Selected** or a numbered track. **Tracks 1–8** uses all populated note clips on those tracks. **All** uses all populated note tracks. Groove works on the currently selected Main or Clip Matrix row and shows that row in the preview.
+4. Set **Amount** to 100% and **Velocity** to 0% for the first listen. Tap **Apply**, read the preview, then tap **Apply** again when prompted. The preview shows the number of affected clips and hits and the timing shift in ticks. **Undo** asks for the same deliberate second tap.
+
+On the plugin, **Amount** sets timing and gate depth from 0–200%. **Velocity** independently sets how much of the accents to apply from 0–100%. Try Amount 0% with Velocity 100% to apply accents to the existing rhythm. The insert passes audio through at full float precision.
+
+## Drop a WAV on the Mac
+
+Run `make droplet` on a Mac with the Xcode Command Line Tools and Python 3.9 or later. Drag a mono or stereo PCM WAV onto `build/Groove Extract.app`, check the suggested BPM and bar count, and pick **Save Groove**. Enter **Downbeat in ms** to set the downbeat from the WAV start if the guess sounds wrong. The app puts a new `.json` in `~/Documents/MPC Grooves/`. Repeated drops get numbered filenames.
+
+Copy the JSON yourself to the `Groove` folder beside `groove.so`, for example `VST2 Plugins/Stampman3000 - VST - Groove/Groove/`. Reopen the project or remove and reinsert Groove to rescan. Up to 32 valid user grooves appear after the presets, ordered by filename. Keep the filename when editing that groove if you want saved projects to recall it. The Mac app only writes its output to Documents.
+
+For the exact playback and save/reopen checks, see [TESTING-ON-MPC.md](TESTING-ON-MPC.md).
 
 ## Quick start from a Mac
 
@@ -26,14 +43,20 @@ groove --ssh root@192.168.2.2 apply ./pocket.json --all --row 1 --keep-feel
 
 Track numbers start at 1. Row 0 is Main in the current sequence. Row 1 is the first Clip Matrix row. `--all` targets the populated note clips in that row and skips audio tracks. Keep the sequence selected and leave its notes alone while a Groove edit is running.
 
-## Run from the MPC shell
+## Build the candidate and native CLI
 
 ```sh
-make mpc-armv7
-make mpc-aarch64
+make candidate OPEN_MPC=../open-mpc
+make droplet
 ```
 
-These Docker targets build static Linux executables at `build/armv7/groove` and `build/aarch64/groove`. Use armv7 on the original MPC One. Once the appropriate binary is on the MPC, it uses the installed `/data/mpc-addins/clip-bridge/mpc-clip-ctl` and `/run/mpc-ext.sock` by default. The native CLI only needs the bridge client on the device. Run WAV extraction on the computer.
+`make candidate` builds the two local ZIPs in `dist/`. Use an Open MPC checkout with the wrapper and skin tools. This candidate was built with Open MPC `186718d`. Host skin generation uses Python and Pillow. The Docker builds use `arm32v7/gcc:11-bullseye` and `arm64v8/gcc:12-bookworm`.
+
+- Shared VST2 flags are `-O2 -fPIC -fvisibility=hidden -pthread` with C11 (GNU C11 for the wrapper) and C++17. Linux links `-shared -static-libgcc -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,--no-undefined`.
+- Gen 1 uses `-march=armv7-a -mtune=cortex-a17 -mfpu=neon-vfpv4 -mfloat-abi=hard`. Its plugin is `build/armv7/plugin/groove.so`.
+- Gen 2 uses `-march=armv8-a -mtune=cortex-a55`. Its plugin is `build/aarch64/plugin/groove.so`.
+
+The same Docker targets build static CLI executables at `build/armv7/groove` and `build/aarch64/groove`. On the MPC, the CLI uses the installed `/data/mpc-addins/clip-bridge/mpc-clip-ctl` and `/run/mpc-ext.sock` by default. Run WAV extraction on the computer.
 
 ```sh
 ./groove --local dry-run swing-58 --tracks 1 --amount 75
@@ -43,20 +66,24 @@ These Docker targets build static Linux executables at `build/armv7/groove` and 
 
 ## Timing and undo
 
-Groove picks the nearest grid step, including the first step of the next template cycle where appropriate. At 100% the timing target is that grid step plus the template offset. Below 100%, Groove blends the timing toward that target. Above 100%, it continues scaling the offset beyond the grid. With `--keep-feel`, Groove adds the scaled offset to the original start. At 0%, Groove returns the original notes exactly. Velocity and optional length factors scale each note relative to its original value. Tick and MIDI limits, original note order, and separate starts and gates for same-pitch drum hits take priority when a target cannot fit.
+Groove picks the nearest grid step, including the first step of the next template cycle where appropriate. At 100% the timing target is that grid step plus the template offset. Below 100%, Groove blends the timing toward that target. Above 100%, it continues scaling the offset beyond the grid. With the CLI's `--keep-feel`, Groove adds the scaled offset to the original start. CLI `--amount` also scales accents by default. Set `--velocity-amount 0..100` to control them independently, as in the plugin. Tick and MIDI limits, original note order, and separate starts and gates for same-pitch drum hits take priority when a target cannot fit.
 
 `dry-run` shows starts, velocities and gates before and after applying the template. Groove reads back every edited clip and checks its note count, note fields and loop length. It uses one-tick steps with the bridge's `write-notes` command. For sequence-following Main clips, chance notes, and clips whose original notes exceed the write-notes range, Groove uses the bridge's epoch-checked `REPLACE` command to preserve the applicable note and loop settings. The bridge can read up to 2048 notes per clip.
 
-`undo` restores the last apply for that bridge endpoint and project epoch. The JSON snapshot saves each track and row, loop length, pitch, tick, velocity, duration and probability. It lives in `GROOVE_STATE_DIR`, `$XDG_STATE_HOME/mpc-groove` or `~/.local/state/mpc-groove`. Run undo with the same transport and on the same sequence. If a write is interrupted, Groove tries to restore clips still matching the snapshot or a recognised partial batch. `undo` can retry an interrupted restore. If the live clip has changed since apply, Groove retains the snapshot for review. The bridge epoch is scoped to the running MPC app, so use snapshots in the session that created them.
+Both editors restore the last apply for that bridge endpoint and project epoch. The snapshot saves each track and row, loop length, pitch, tick, velocity, duration, and probability. The plugin keeps it in `Groove/.undo/`. The CLI uses `GROOVE_STATE_DIR`, `$XDG_STATE_HOME/mpc-groove`, or `~/.local/state/mpc-groove`. Undo from the same editor and sequence. If a write is interrupted, Groove tries to restore clips that match the snapshot or a recognised partial batch. Undo can retry an interrupted restore. If the live clip has changed since apply, Groove retains the snapshot for review. Use snapshots in the MPC session that created them.
 
 ## WAV extraction
 
-Give `groove-extract` a mono or stereo PCM WAV trimmed to its 4/4 downbeat. Use `--bars 1`, `2` or `4` and the loop's BPM if you have it. The extractor detects energy rises in three frequency bands, averages timing and loudness by grid slot, and uses neutral settings for slots without a hit. It normalises accent strength against the median hit and compresses it into a 50–150% velocity factor. Supplied BPM also lets it average several complete repeats of the requested cycle. When BPM is omitted, the duration and bar count give the estimate and the onsets give a grid-fit confidence score. Timing and confidence are most meaningful with clean trims and distinct transients. Reports go to stderr and the JSON goes to stdout or `-o`.
+Give `groove-extract` a 4/4 drum-loop PCM WAV. Use `--bars 1`, `2` or `4` and the source BPM if you have it. Groove uses the first strong hit as the downbeat and fits a linear tempo change when the onsets support one. It warns when the fitted change exceeds 1%. Louder hits carry more weight in a slot's timing average. The separate velocity profile uses relative loudness, normalised against the median hit and limited to 50–150%. Empty slots are neutral.
+
+With no `--bpm`, Groove estimates tempo from loop duration and bar count and scores the onset grid fit. A score below 0.60 or an ambiguous half/double tempo requires an explicit BPM. Supply BPM to combine complete repeated cycles. Use `--inspect` to see a suggested BPM and bar count before extracting.
 
 ```sh
-groove-extract drums.wav --bars 2 --resolution 16 > drums.json
+groove-extract drums.wav --bpm 92 --bars 2 --resolution 16 -o drums.json
 groove --ssh root@192.168.2.2 dry-run ./drums.json --all --amount 60
 ```
+
+Use `--downbeat-ms` for a fixed downbeat and `--strong-onset` to adjust which hits count as strong. `--timing-weight 0` gives hits equal timing weight. `--drift-warning-pct`, `--no-drift-fit`, `--min-confidence`, and `--ambiguity-margin` tune the tempo decisions. Run `groove-extract --help` for the ranges. Reports go to stderr, and template JSON goes to stdout or `-o`.
 
 ## Groove JSON
 
@@ -85,6 +112,6 @@ Save templates in `GROOVE_DIR`, `$XDG_DATA_HOME/mpc-groove/grooves` or `~/.local
 
 ## Tests and licence
 
-`make test` runs the C engine tests, generates known-offset WAVs under `build/test-wavs`, and exercises preview, apply, rollback and undo against a temporary fake socket. With the bridge sources present, it also builds the real `mpc-clip-ctl` and runs the bridge's protocol tests. A standalone checkout can run the same Groove tests using the included test-only client. `make test-bridge CLIP_BRIDGE=/path/to/mpc-clip-bridge` selects the real client explicitly.
+`make test OPEN_MPC=../open-mpc` runs the C engine, WAV, CLI, and actual VST2 entry point tests. The socket tests run offline against a fake bridge. With the bridge sources present, Make builds the real `mpc-clip-ctl` and runs the bridge protocol tests. The test-only client covers the standalone case. `make droplet-test` executes the native app's extraction path with a sample WAV and a scratch folder, then verifies the bundle signature.
 
-See the [plugin design](docs/PLUGIN-PLAN.md) for the on-MPC UI and live capture plan. Groove is released under the [MIT licence](LICENSE). The native CLI uses [JSON for Modern C++ 3.12.0](third_party/nlohmann/LICENSE.MIT).
+See the [plugin design](docs/PLUGIN-PLAN.md) for the UI, worker, and live capture plan. Groove is under the [MIT licence](LICENSE). The C++ code uses [JSON for Modern C++ 3.12.0](third_party/nlohmann/LICENSE.MIT). The plugin builds against the [MIT Open MPC wrapper](vst/OPEN-MPC-LICENSE.txt).

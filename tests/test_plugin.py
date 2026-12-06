@@ -1,0 +1,243 @@
+"""Host-level tests using the actual VST2 entry point and fake MPC bridge."""
+
+import copy
+import ctypes as ct
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from test_cli import FakeBridge
+
+
+PLUGIN = Path(sys.argv.pop(1)).resolve()
+ROOT = Path(__file__).resolve().parents[1]
+PARAMS = {
+    param["key"]: i for i, param in
+    enumerate(json.loads((ROOT / "vst" / "params.json").read_text())["params"])
+}
+PTR = ct.c_void_p
+INT = ct.c_int32
+FLOAT = ct.c_float
+DISPATCH = ct.CFUNCTYPE(ct.c_ssize_t, PTR, INT, INT, ct.c_ssize_t, PTR, FLOAT)
+SET = ct.CFUNCTYPE(None, PTR, INT, FLOAT)
+GET = ct.CFUNCTYPE(FLOAT, PTR, INT)
+AUDIO = ct.POINTER(ct.POINTER(FLOAT))
+PROCESS = ct.CFUNCTYPE(None, PTR, AUDIO, AUDIO, INT)
+
+
+class AEffect(ct.Structure):
+    _fields_ = [
+        ("magic", INT), ("dispatch", DISPATCH), ("process", PROCESS),
+        ("set", SET), ("get", GET), ("programs", INT), ("params", INT),
+        ("inputs", INT), ("outputs", INT), ("flags", INT),
+        ("reserved1", ct.c_ssize_t), ("reserved2", ct.c_ssize_t),
+        ("delay", INT), ("real", INT), ("offline", INT), ("ratio", FLOAT),
+        ("object", PTR), ("user", PTR), ("uid", INT), ("version", INT),
+        ("replace", PROCESS),
+    ]
+
+
+class Host:
+    def __init__(self, library):
+        self.lib = ct.CDLL(str(library))
+        self.master = DISPATCH(lambda *_: 0)
+        self.lib.VSTPluginMain.argtypes = [DISPATCH]
+        self.lib.VSTPluginMain.restype = ct.POINTER(AEffect)
+        self.fx = self.lib.VSTPluginMain(self.master)
+        assert self.fx and self.fx.contents.magic == 0x56737450
+        self.dispatch(0)
+
+    def dispatch(self, op, param=0, n=0, buffer=None):
+        return self.fx.contents.dispatch(self.fx, op, param, n, buffer, 0)
+
+    def close(self):
+        if self.fx:
+            self.dispatch(1)
+            self.fx = None
+
+    def set(self, key, norm):
+        self.fx.contents.set(self.fx, PARAMS[key], norm)
+
+    def get(self, key):
+        return self.fx.contents.get(self.fx, PARAMS[key])
+
+    def display(self, key):
+        text = ct.create_string_buffer(80)
+        self.dispatch(7, PARAMS[key], buffer=text)
+        return text.value.decode("utf-8", "replace")
+
+    def tap(self, key):
+        self.set(key, 1)
+        self.set(key, 0)
+
+    def save(self):
+        chunk = PTR()
+        size = self.dispatch(23, buffer=ct.byref(chunk))
+        return ct.string_at(chunk, size)
+
+    def load(self, chunk):
+        self.dispatch(24, n=len(chunk), buffer=ct.create_string_buffer(chunk))
+
+    def audio(self, count=37):
+        samples = (FLOAT * count)(*(0.618 * ((i % 7) - 3.1) for i in range(count)))
+        left, right = (FLOAT * count)(), (FLOAT * count)()
+        ports = ct.POINTER(FLOAT) * 2
+        self.fx.contents.replace(self.fx, ports(samples, samples), ports(left, right), count)
+        assert bytes(left) == bytes(samples) == bytes(right)
+
+
+class PluginTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="groove-vst.", dir="/tmp")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.grooves = self.root / "Groove"
+        self.grooves.mkdir()
+        self.lib = self.root / PLUGIN.name
+        shutil.copy2(PLUGIN, self.lib)
+        self.sock = self.root / "sock"
+        server = self.server = FakeBridge(self.sock)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
+        env = patch.dict(os.environ, MPC_EXT_SOCK=str(self.sock))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def open(self):
+        host = Host(self.lib)
+        self.addCleanup(host.close)
+        self.wait_status(host, "Ready")
+        return host
+
+    def wait_status(self, host, prefix):
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            host.audio()
+            status = host.display("status")
+            if status.startswith(prefix):
+                return status
+            time.sleep(0.01)
+        self.fail(f"expected {prefix!r}; got {status!r}")
+
+    def writes(self):
+        return [line for line in self.server.log if line[0] in ("SET_LEN", "REPLACE")]
+
+    def write_groove(self, file, name):
+        data = json.loads((ROOT / "grooves" / "swing-62.json").read_text())
+        data["name"] = name
+        data["slots"][1].update(offset_ticks=31, velocity_pct=60)
+        (self.grooves / file).write_text(json.dumps(data))
+
+    def test_triggers_are_momentary_non_automatable_and_neutral_on_cold_load(self):
+        host = self.open()
+        self.assertEqual(host.fx.contents.params, len(PARAMS))
+        self.assertEqual((host.fx.contents.inputs, host.fx.contents.outputs, host.fx.contents.delay), (2, 2, 0))
+        chunk = host.save()
+        for key in ("apply", "undo"):
+            index = PARAMS[key]
+            self.assertEqual(host.dispatch(26, index), 0)
+            self.assertEqual(host.dispatch(0x7F01, index), 1)
+            self.assertEqual(host.get(key), 0)
+        host.load(chunk)
+        host.set("pad", 1)
+        host.set("pad", 0)
+        for key in ("apply", "apply", "undo", "undo"):
+            host.tap(key)
+        time.sleep(0.55)
+        self.assertEqual(host.save(), chunk)
+        self.assertEqual(self.writes(), [])
+        self.assertFalse((self.grooves / ".undo").exists())
+
+    def test_chunk_restore_revokes_armed_apply_and_undo(self):
+        host = self.open()
+        before = copy.deepcopy(self.server.clips)
+        chunk = host.save()
+        host.tap("apply")
+        self.wait_status(host, "Tap Apply again")
+        self.assertEqual(self.writes(), [])
+
+        host.load(chunk)
+        host.tap("apply")  # stale incoming high after restoring the persistent chunk
+        self.wait_status(host, "Preview")
+        self.wait_status(host, "Tap Apply again")
+        self.assertEqual(self.server.clips, before)
+        host.tap("apply")
+        self.wait_status(host, "Applied to 1 clips")
+        applied = copy.deepcopy(self.server.clips)
+        self.assertNotEqual(applied, before)
+
+        host.tap("undo")
+        self.wait_status(host, "Tap Undo again")
+        host.load(chunk)
+        host.tap("undo")
+        self.wait_status(host, "Undo preview")
+        self.wait_status(host, "Tap Undo again")
+        self.assertEqual(self.server.clips, applied)
+        host.tap("undo")
+        self.wait_status(host, "Restored 1 clips")
+        self.assertEqual(self.server.clips, before)
+        self.assertTrue(all(line[-1] == "if_epoch=41" for line in self.writes()))
+
+    def test_user_templates_and_saved_selection_survive_new_file_order(self):
+        (self.grooves / "01-invalid.json").write_text("{bad")
+        self.write_groove("20-pocket.json", "User pocket")
+        host = self.open()
+        self.assertIn("1 user grooves, 1 skipped", host.display("status"))
+        host.set("groove", 11 / 42)
+        self.assertEqual(host.display("groove"), "User pocket")
+        chunk = host.save()
+        host.close()
+
+        self.write_groove("10-added.json", "New first file")
+        host = self.open()
+        host.load(chunk)
+        self.assertEqual(host.display("groove"), "User pocket")
+        self.assertAlmostEqual(host.get("groove"), 12 / 42)
+
+        host.set("amount", 0)
+        host.tap("apply")
+        self.wait_status(host, "Tap Apply again")
+        host.tap("apply")
+        self.wait_status(host, "Applied to 1 clips")
+        length, loop, notes = self.server.clips[0, 0]
+        self.assertEqual((length, loop), (3840, 0))
+        self.assertIn((243, 42, 54, 125, 60), notes)  # accent only, original tick and gate
+
+    def test_numbered_target_uses_current_row_and_keeps_velocity_at_zero(self):
+        self.server.selected = (0, 1)
+        host = self.open()
+        host.set("target", 3 / 10)
+        host.set("groove", 9 / 42)  # Swing 62
+        host.set("velocity", 0)
+        before = copy.deepcopy(self.server.clips)
+        host.tap("apply")
+        self.wait_status(host, "Tap Apply again")
+        self.assertIn("Row 1", host.display("preview"))
+        host.tap("apply")
+        self.wait_status(host, "Applied to 1 clips")
+        self.assertEqual(self.server.clips[2, 1], (2880, 0, [(778, 55, 70, 80, 100)]))
+        for target in before.keys() - {(2, 1)}:
+            self.assertEqual(self.server.clips[target], before[target])
+
+    def test_changed_project_after_preview_leaves_clips_alone(self):
+        host = self.open()
+        host.tap("apply")
+        self.wait_status(host, "Tap Apply again")
+        self.server.epoch += 1
+        host.tap("apply")
+        self.wait_status(host, "the MPC project epoch changed")
+        self.assertEqual(self.writes(), [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

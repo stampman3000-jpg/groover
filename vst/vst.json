@@ -1,0 +1,15 @@
+{
+  "name": "Groove",
+  "vendor": "Stampman3000",
+  "uid": "Grv1",
+  "version": 1000,
+  "effect": true,
+  "targets": ["armv7", "aarch64"],
+  "so": "groove.so",
+  "params": "params.json",
+  "layout": "layout.conf",
+  "defines": {
+    "MODULE_SUBDIR": "\".\"",
+    "PARAM_TEXT_MAX": 80
+  }
+}

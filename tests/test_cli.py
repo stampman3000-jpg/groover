@@ -12,7 +12,6 @@ import threading
 import unittest
 
 
-GROOVE = Path(sys.argv.pop(1)).resolve()
 FALLBACK_CLIENT = Path(__file__).with_name("fake_clip_ctl.py").resolve()
 CLIENT = os.environ.get("GROOVE_TEST_CLIENT", str(FALLBACK_CLIENT))
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +29,7 @@ class FakeBridge(socketserver.UnixStreamServer):
         super().__init__(str(filename), RequestHandler)
         self.epoch = 41
         self.revision = 1
+        self.selected = (0, 0)
         self.log = []
         self.fail = None
         self.manual_edit = None
@@ -51,7 +51,7 @@ class FakeBridge(socketserver.UnixStreamServer):
         if name == "HELLO":
             return (f"OK proto=2 fw=3.10.1.12 caps=native_clips_rw,tracks,epoch,set_len,meta "
                     f"epoch={self.epoch} rev={self.revision} ready=1 cols=5 rows=3 "
-                    "sel_col=0 sel_row=0 seq_mode=1\n")
+                    f"sel_col={self.selected[0]} sel_row={self.selected[1]} seq_mode={int(self.selected[1] == 0)}\n")
         if name == "TRACKS":
             return ('TRACK col=0 type=drum name="Kit One" plugin="" color=010203\n'
                     'TRACK col=2 type=plugin name="Keys = Pad" plugin="Twenty" color=000000\n'
@@ -298,4 +298,5 @@ signal.pause()
 
 
 if __name__ == "__main__":
+    GROOVE = Path(sys.argv.pop(1)).resolve()
     unittest.main(verbosity=2)

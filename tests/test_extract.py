@@ -16,16 +16,22 @@ EXTRACT = Path(sys.argv.pop(1)).resolve()
 FIXTURES = Path(sys.argv.pop(1)) / "test-wavs"
 
 
-def fixture(name, bpm, bars, resolution, cycles, *, rate=48000, stereo=False, width=2):
+def fixture(name, bpm, bars, resolution, cycles, *, rate=48000, stereo=False, width=2,
+            padding_ms=0, drift=0):
     FIXTURES.mkdir(parents=True, exist_ok=True)
     path = FIXTURES / (name + ".wav")
-    frames = round(240 * bars * len(cycles) * rate / bpm)
+    loop_frames = round(240 * bars * len(cycles) * rate / bpm)
+    padding = round(padding_ms * rate / 1000)
+    frames = loop_frames + padding
     output = [0.0] * frames
     tick_frames = rate * 60 / (960 * bpm)
     for cycle, hits in enumerate(cycles):
         for slot, (offset, gain, frequency) in hits.items():
             tick = cycle * bars * 3840 + slot * (3840 // resolution) + offset
-            first = round(tick * tick_frames) % frames
+            phase = time_phase = tick * tick_frames / loop_frames
+            for _ in range(5):
+                time_phase = phase - drift / 200 * time_phase * (time_phase - 1)
+            first = padding + round(time_phase * loop_frames) % loop_frames
             noise = random.Random(slot * 31 + cycle)
             for i in range(min(round(rate * 0.016), frames - first)):
                 t = i / rate
@@ -95,7 +101,7 @@ class ExtractionTest(unittest.TestCase):
         one = {0: (-45, .4, 0), 2: (12, .6, 800), 6: (20, .7, 100)}
         two = {0: (-35, .4, 0), 2: (26, .6, 800), 6: (-10, .7, 100)}
         wav = fixture("repeated-eighths", 108, 1, 8, [one, two])
-        run = extract(wav, "--bpm", 108, "--resolution", 8)
+        run = extract(wav, "--bpm", 108, "--resolution", 8, "--downbeat-ms", 0, "--timing-weight", 0)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("Detected 6 onsets", run.stderr)
         self.assert_offsets(json.loads(run.stdout)["slots"], {0: (-40, 0, 0), 2: (19, 0, 0), 6: (5, 0, 0)})
@@ -103,8 +109,52 @@ class ExtractionTest(unittest.TestCase):
     def test_sparse_material_reports_low_confidence(self):
         wav = fixture("sparse", 95, 1, 16, [{8: (0, .5, 100)}])
         run = extract(wav)
-        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.returncode, 1, run.stderr)
         self.assertIn("low confidence", run.stderr)
+        self.assertIn("Enter an explicit BPM", run.stderr)
+        self.assertEqual(extract(wav, "--bpm", 95, "--downbeat-ms", 0).returncode, 0)
+
+    def test_first_strong_hit_trims_padding_and_manual_override(self):
+        hits = {0: (0, .9, 900), 1: (22, .4, 0), 7: (-18, .4, 0), 12: (29, .65, 810)}
+        wav = fixture("leading-padding", 118, 1, 16, [hits], padding_ms=73)
+        for params in ((), ("--downbeat-ms", 73)):
+            run = extract(wav, "--bpm", 118, *params)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assert_offsets(json.loads(run.stdout)["slots"], hits)
+
+    def test_loud_hit_moves_timing_profile_without_changing_accents(self):
+        one = {0: (0, .85, 810), 2: (33, .8, 810), 8: (0, .8, 810)}
+        two = {0: (0, .85, 810), 2: (-33, .15, 810), 8: (0, .8, 810)}
+        wav = fixture("weighted-timing", 120, 1, 16, [one, two])
+        weighted = extract(wav, "--bpm", 120)
+        equal = extract(wav, "--bpm", 120, "--timing-weight", 0)
+        self.assertEqual(weighted.returncode, 0, weighted.stderr)
+        self.assertEqual(equal.returncode, 0, equal.stderr)
+        loud = json.loads(weighted.stdout)["slots"][2]
+        even = json.loads(equal.stdout)["slots"][2]
+        self.assertGreater(loud["offset_ticks"], 18)
+        self.assertLessEqual(abs(even["offset_ticks"]), 3)
+        self.assertEqual(loud["velocity_pct"], even["velocity_pct"])
+
+    def test_a_straight_quarter_pulse_requires_explicit_tempo(self):
+        hits = {i: (0, .8, 800) for i in range(0, 16, 4)}
+        wav = fixture("ambiguous-pulse", 120, 1, 16, [hits])
+        run = extract(wav)
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("Half/double tempo is ambiguous", run.stderr)
+        self.assertIn("Enter an explicit BPM", run.stderr)
+        self.assertEqual(extract(wav, "--bpm", 120).returncode, 0)
+
+    def test_linear_drift_warning_and_correction(self):
+        hits = {i: (0, .8, 800) for i in range(0, 64, 4)}
+        wav = fixture("drift-four-bars", 120, 4, 16, [hits], drift=3)
+        corrected = extract(wav, "--bpm", 120, "--bars", 4)
+        constant = extract(wav, "--bpm", 120, "--bars", 4, "--no-drift-fit")
+        self.assertEqual(corrected.returncode, 0, corrected.stderr)
+        self.assertEqual(constant.returncode, 0, constant.stderr)
+        self.assertIn("fitted tempo drift is +", corrected.stderr)
+        self.assert_offsets(json.loads(corrected.stdout)["slots"], hits)
+        self.assertGreater(max(abs(slot["offset_ticks"]) for slot in json.loads(constant.stdout)["slots"]), 40)
 
     def test_silence_and_mismatched_tempo_fail(self):
         wav = fixture("silence", 140, 1, 16, [{}])

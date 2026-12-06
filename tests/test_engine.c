@@ -56,6 +56,18 @@ static void test_grid_and_wrap(void) {
     assert(trip.tick == 11631);
 }
 
+static void test_independent_accents(void) {
+    GrooveTemplate pattern = neutral(1, 16);
+    pattern.slots[1] = (GrooveSlot){30, 60, 50};
+    const GrooveNote original = {260, 160, 42, 90, 60};
+    GrooveNote note = original;
+    assert(groove_apply_with_velocity(&note, 1, 3840, &pattern, (GrooveOptions){0, 0, 1}, 100) == GROOVE_OK);
+    assert(note.tick == 260 && note.velocity == 54 && note.length == 160 && note.probability == 60);
+    note = original;
+    assert(groove_apply_with_velocity(&note, 1, 3840, &pattern, (GrooveOptions){100, 0, 1}, 0) == GROOVE_OK);
+    assert(note.tick == 270 && note.velocity == 90 && note.length == 80 && note.probability == 60);
+}
+
 static void test_bounds_and_overlaps(void) {
     GrooveTemplate pattern = neutral(1, 16);
     for (unsigned i = 0; i < 16; ++i)
@@ -112,10 +124,11 @@ static void test_presets(void) {
 
 int main(void) {
     test_amount();
+    test_independent_accents();
     test_grid_and_wrap();
     test_bounds_and_overlaps();
     test_zero_and_invalid();
     test_presets();
-    puts("Groove engine: 5 groups passed");
+    puts("Groove engine: 6 groups passed");
     return 0;
 }

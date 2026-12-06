@@ -66,6 +66,12 @@ extern const size_t groove_preset_count;
 GrooveResult groove_apply(GrooveNote *notes, size_t count, int32_t clip_ticks,
                           const GrooveTemplate *pattern, GrooveOptions options);
 
+/* Separate accent control for the plugin. With amount_pct == 0 this edits
+ * only velocity. The legacy groove_apply scales velocity with amount_pct. */
+GrooveResult groove_apply_with_velocity(GrooveNote *notes, size_t count, int32_t clip_ticks,
+                                        const GrooveTemplate *pattern, GrooveOptions options,
+                                        unsigned velocity_pct);
+
 #ifdef __cplusplus
 }
 #endif

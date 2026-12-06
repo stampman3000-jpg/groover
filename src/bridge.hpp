@@ -3,6 +3,7 @@
 
 #include "groove.h"
 
+#include <atomic>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -13,6 +14,8 @@ struct Project {
     uint32_t revision;
     int columns;
     int rows;
+    int selected_column;
+    int selected_row;
 };
 
 struct Track {
@@ -38,12 +41,13 @@ bool same_notes(const Notes &left, const Notes &right);
 
 class Bridge {
 public:
-    explicit Bridge(std::string ctl);
+    explicit Bridge(std::string ctl = {});
     ~Bridge();
     Bridge(const Bridge &) = delete;
     Bridge &operator=(const Bridge &) = delete;
 
     void open(const std::string &remote);
+    void open_socket(const std::atomic<bool> &stop);
     std::string endpoint() const;
     Project hello() const;
     std::map<int, Track> tracks() const;
@@ -54,13 +58,15 @@ public:
 private:
     std::filesystem::path temp_dir();
     std::string ctl(std::vector<std::string> args) const;
-    std::string request(const std::string &payload) const;
+    std::string query(std::vector<std::string> args, const std::string &wire, bool multiline = false) const;
+    std::string request(const std::string &payload, bool multiline = false) const;
 
     std::string client_;
     std::string socket_;
     std::string remote_;
     std::filesystem::path temp_;
     int tunnel_ = -1;
+    const std::atomic<bool> *stop_ = nullptr;
 };
 
 #endif

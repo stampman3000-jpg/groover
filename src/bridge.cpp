@@ -18,6 +18,8 @@
 #include <thread>
 #include <tuple>
 
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -205,6 +207,11 @@ void Bridge::open(const std::string &remote) {
     throw std::runtime_error("timed out opening the SSH tunnel to " + remote_);
 }
 
+void Bridge::open_socket(const std::atomic<bool> &stop) {
+    open("");
+    stop_ = &stop;
+}
+
 std::string Bridge::endpoint() const {
     return remote_.empty() ? "local:" + socket_ : "ssh:" + remote_;
 }
@@ -245,7 +252,7 @@ std::string Bridge::ctl(std::vector<std::string> args) const {
 }
 
 Project Bridge::hello() const {
-    auto reply = ctl({"hello"});
+    auto reply = query({"hello"}, "HELLO\n");
     const auto data = fields(reply.substr(0, reply.find('\n')), "OK ");
     number(data, "proto", 2, 2);
     if (!number(data, "ready", 0, 1))
@@ -253,12 +260,14 @@ Project Bridge::hello() const {
     return {static_cast<uint32_t>(number(data, "epoch", 1, UINT32_MAX)),
             static_cast<uint32_t>(number(data, "rev", 0, UINT32_MAX)),
             static_cast<int>(number(data, "cols", 0, 128)),
-            static_cast<int>(number(data, "rows", 1, 128))};
+            static_cast<int>(number(data, "rows", 1, 128)),
+            static_cast<int>(number(data, "sel_col", -1, 127)),
+            static_cast<int>(number(data, "sel_row", -1, 127))};
 }
 
 std::map<int, Track> Bridge::tracks() const {
     std::map<int, Track> tracks;
-    for (const auto &data : records(ctl({"tracks"}), "TRACK ", 128)) {
+    for (const auto &data : records(query({"tracks"}, "TRACKS\n", true), "TRACK ", 128)) {
         auto col = static_cast<int>(number(data, "col", 0, 127));
         if (!tracks.emplace(col, Track{data.at("type"), data.at("name"), data.at("plugin")}).second)
             throw std::runtime_error("bridge returned a duplicate track");
@@ -268,7 +277,7 @@ std::map<int, Track> Bridge::tracks() const {
 
 std::map<ClipKey, Clip> Bridge::clips() const {
     std::map<ClipKey, Clip> clips;
-    for (const auto &data : records(ctl({"list"}), "CLIP ", bridge_clip_list_limit)) {
+    for (const auto &data : records(query({"list"}, "LIST\n", true), "CLIP ", bridge_clip_list_limit)) {
         int col = static_cast<int>(number(data, "col", 0, 127));
         int row = static_cast<int>(number(data, "row", 0, 127));
         int32_t len = static_cast<int32_t>(number(data, "len", 0, INT32_MAX));
@@ -286,7 +295,9 @@ Notes Bridge::read(const Clip &clip) const {
         throw std::runtime_error(label + " exceeds the bridge read limit of 2048 notes");
     Notes notes;
     notes.reserve(clip.count);
-    for (const auto &data : records(ctl({"read", std::to_string(clip.column), std::to_string(clip.row)}),
+    const auto col = std::to_string(clip.column);
+    const auto row = std::to_string(clip.row);
+    for (const auto &data : records(query({"read", col, row}, "READ " + col + ' ' + row + '\n', true),
                                     "NOTE ", max_notes)) {
         notes.push_back({static_cast<int32_t>(number(data, "tick", 0, INT32_MAX)),
                          static_cast<int32_t>(number(data, "len", 1, INT32_MAX)),
@@ -301,47 +312,96 @@ Notes Bridge::read(const Clip &clip) const {
     return notes;
 }
 
-std::string Bridge::request(const std::string &payload) const {
+std::string Bridge::query(std::vector<std::string> args, const std::string &wire, bool multiline) const {
+    return client_.empty() ? request(wire, multiline) : ctl(std::move(args));
+}
+
+std::string Bridge::request(const std::string &payload, bool multiline) const {
     Socket socket;
     socket.fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
     if (socket.fd < 0)
         system_error("open bridge socket");
-    struct timeval timeout = {5, 0};
-    if (setsockopt(socket.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) < 0 ||
-        setsockopt(socket.fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout) < 0)
-        system_error("set bridge socket timeout");
+    if (fcntl(socket.fd, F_SETFL, O_NONBLOCK) < 0)
+        system_error("set bridge socket nonblocking");
+#ifdef SO_NOSIGPIPE
+    int one = 1;
+    if (setsockopt(socket.fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one) < 0)
+        system_error("disable SIGPIPE for bridge socket");
+#endif
+    constexpr int send_flags =
+#ifdef MSG_NOSIGNAL
+        MSG_NOSIGNAL;
+#else
+        0;
+#endif
+    const auto deadline = std::chrono::steady_clock::now() + 4s;
+    const auto ready = [&](short event) {
+        for (;;) {
+            if (stop_ && stop_->load(std::memory_order_relaxed))
+                throw std::runtime_error("Groove worker stopped");
+            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now());
+            if (remaining <= 0ms)
+                throw std::runtime_error("Clip Bridge timed out");
+            pollfd wait{socket.fd, event, 0};
+            int result = poll(&wait, 1, static_cast<int>(std::min(remaining, 25ms).count()));
+            if (result > 0)
+                return;
+            if (result < 0 && errno != EINTR)
+                system_error("poll bridge socket");
+        }
+    };
 
     struct sockaddr_un address{};
     address.sun_family = AF_UNIX;
     if (socket_.size() >= sizeof address.sun_path)
         throw std::runtime_error("bridge socket path is too long");
     memcpy(address.sun_path, socket_.c_str(), socket_.size() + 1);
-    if (connect(socket.fd, reinterpret_cast<struct sockaddr *>(&address), sizeof address) < 0)
-        system_error("connect to bridge");
+    if (connect(socket.fd, reinterpret_cast<struct sockaddr *>(&address), sizeof address) < 0) {
+        if (errno != EINPROGRESS)
+            system_error("connect to bridge");
+        ready(POLLOUT);
+        int failure = 0;
+        socklen_t size = sizeof failure;
+        if (getsockopt(socket.fd, SOL_SOCKET, SO_ERROR, &failure, &size) < 0)
+            system_error("check bridge connection");
+        if (failure)
+            throw std::system_error(failure, std::generic_category(), "connect to bridge");
+    }
     for (size_t offset = 0; offset < payload.size();) {
-        ssize_t sent = send(socket.fd, payload.data() + offset, payload.size() - offset, 0);
-        if (sent < 0 && errno == EINTR)
+        ready(POLLOUT);
+        ssize_t sent = send(socket.fd, payload.data() + offset, payload.size() - offset, send_flags);
+        if (sent < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
             continue;
         if (sent <= 0)
             system_error("send to bridge");
         offset += static_cast<size_t>(sent);
     }
     std::string reply;
-    char buffer[128];
-    while (reply.size() < 512) {
+    char buffer[4096];
+    size_t line_start = 0;
+    while (reply.size() < 1024 * 1024) {
+        ready(POLLIN);
         ssize_t got = recv(socket.fd, buffer, sizeof buffer, 0);
-        if (got < 0 && errno == EINTR)
+        if (got < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
             continue;
         if (got < 0)
             system_error("receive from bridge");
         if (got == 0)
             break;
         reply.append(buffer, static_cast<size_t>(got));
-        auto newline = reply.find('\n');
-        if (newline != std::string::npos)
-            return reply.substr(0, newline);
+        for (size_t end; (end = reply.find('\n', line_start)) != std::string::npos; line_start = end + 1) {
+            if (end - line_start >= 512)
+                throw std::runtime_error("oversized bridge response line");
+            if (reply.compare(line_start, 4, "ERR ") == 0)
+                throw std::runtime_error(reply.substr(line_start, end - line_start));
+            if (!multiline)
+                return reply.substr(0, end);
+            if (reply.compare(line_start, 4, "END ") == 0)
+                return reply.substr(0, end + 1);
+        }
     }
-    throw std::runtime_error("incomplete bridge REPLACE reply");
+    throw std::runtime_error("incomplete bridge reply");
 }
 
 void Bridge::write(const Clip &clip, const Notes &notes, uint32_t epoch) {
@@ -352,7 +412,7 @@ void Bridge::write(const Clip &clip, const Notes &notes, uint32_t epoch) {
 
     // write-notes always issues SET_LEN and writes probability 100. Preserve
     // sequence following, off-loop notes and any fields it cannot round-trip.
-    const bool use_write_notes = clip.length >= 120 && clip.length <= max_clip_ticks &&
+    const bool use_write_notes = !client_.empty() && clip.length >= 120 && clip.length <= max_clip_ticks &&
         (clip.row != 0 || clip.loop_length == clip.length) && count == notes.size() &&
         std::all_of(notes.begin(), notes.end(), [&](const GrooveNote &note) {
             return note.probability == 100 && note.length <= clip.length - note.tick;
