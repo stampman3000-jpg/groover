@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key>
-  <string>GrooveExtract</string>
+  <string>GrooverExtract</string>
   <key>CFBundleIdentifier</key>
-  <string>com.stampman3000.groove-extract</string>
+  <string>com.stampman3000.groover-extract</string>
   <key>CFBundleName</key>
-  <string>Groove Extract</string>
+  <string>Groover Extract</string>
   <key>CFBundleDisplayName</key>
-  <string>Groove Extract</string>
+  <string>Groover Extract</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>

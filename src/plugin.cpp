@@ -101,7 +101,8 @@ struct Preparation {
 class Plugin {
 public:
     explicit Plugin(const char *data_dir)
-        : directory_(fs::path(data_dir && *data_dir ? data_dir : ".") / "Groove"),
+        : directory_(fs::path(data_dir && *data_dir ? data_dir : ".") / "Groover"),
+          legacy_directory_(fs::path(data_dir && *data_dir ? data_dir : ".") / "Groove"),
           thread_(&Plugin::work, this) {}
 
     ~Plugin() {
@@ -136,6 +137,7 @@ private:
     static int default_category();
 
     const fs::path directory_;
+    const fs::path legacy_directory_;
     std::vector<UserPreset> users_;
     std::atomic<bool> library_ready_{false};
     std::atomic<uint32_t> selection_{default_id};
@@ -447,22 +449,26 @@ void Plugin::status(const char *text, const char *preview) {
 
 void Plugin::scan() {
     unsigned skipped = 0;
-    for (const auto &file : groove_files(directory_)) {
-        if (stop_ || users_.size() == user_limit)
-            break;
-        try {
-            auto groove = read_groove(file);
-            const uint32_t id = hash_id(file.filename().c_str(), hash_id("user:"));
-            const bool duplicate = std::any_of(users_.begin(), users_.end(),
-                                               [&](const auto &other) { return id == other.id; });
-            if (duplicate || index_of(id) >= 0)
+    auto scan_dir = [&](const fs::path &dir) {
+        for (const auto &file : groove_files(dir)) {
+            if (stop_ || users_.size() == user_limit)
+                break;
+            try {
+                auto groove = read_groove(file);
+                const uint32_t id = hash_id(file.filename().c_str(), hash_id("user:"));
+                const bool duplicate = std::any_of(users_.begin(), users_.end(),
+                                                   [&](const auto &other) { return id == other.id; });
+                if (duplicate || index_of(id) >= 0)
+                    ++skipped;
+                else
+                    users_.push_back({id, std::move(groove)});
+            } catch (const std::exception &) {
                 ++skipped;
-            else
-                users_.push_back({id, std::move(groove)});
-        } catch (const std::exception &) {
-            ++skipped;
+            }
         }
-    }
+    };
+    scan_dir(directory_);
+    scan_dir(legacy_directory_);
     char text[64];
     if (users_.empty() && !skipped)
         snprintf(text, sizeof text, "Ready");
@@ -574,7 +580,7 @@ void Plugin::work() {
     try {
         scan();
     } catch (const std::exception &) {
-        status("Could not read Groove folder");
+        status("Could not read Groover folder");
     }
     library_ready_.store(true, std::memory_order_release);
     Preparation staged;

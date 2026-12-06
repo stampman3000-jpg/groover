@@ -20,7 +20,7 @@ struct Extractor {
 
     private func run(_ arguments: [String]) throws -> String {
         guard let script = Bundle.main.url(forResource: "groove_extract", withExtension: "py") else {
-            throw Failure(message: "Groove Extract is missing its WAV extractor. Rebuild the app.")
+            throw Failure(message: "Groover Extract is missing its WAV extractor. Rebuild the app.")
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -37,7 +37,7 @@ struct Extractor {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw Failure(message: output.isEmpty ? "Groove Extract could not read the WAV." : output)
+            throw Failure(message: output.isEmpty ? "Groover Extract could not read the WAV." : output)
         }
         return output
     }
@@ -45,7 +45,7 @@ struct Extractor {
     func inspect(_ wav: URL) throws -> Estimate {
         let fields = try run(["--inspect", wav.path]).components(separatedBy: "\t")
         guard fields.count == 4 else {
-            throw Failure(message: "Groove Extract could not read the tempo estimate.")
+            throw Failure(message: "Groover Extract could not read the tempo estimate.")
         }
         return Estimate(bpm: fields[0], bars: fields[1], guidance: fields[3])
     }
@@ -72,7 +72,7 @@ final class Droplet: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             guard !self.openedFiles else { return }
             let picker = NSOpenPanel()
-            picker.message = "Choose a drum-loop WAV, or drop one on the Groove Extract icon."
+            picker.message = "Choose a drum-loop WAV, or drop one on the Groover Extract icon."
             picker.allowedContentTypes = [.wav]
             if picker.runModal() == .OK, let url = picker.url {
                 self.extract(url)
@@ -139,7 +139,7 @@ final class Droplet: NSObject, NSApplicationDelegate {
                 }
             }
         } catch {
-            show("Groove Extract", error.localizedDescription)
+            show("Groover Extract", error.localizedDescription)
         }
     }
 

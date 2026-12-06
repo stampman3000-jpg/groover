@@ -1,12 +1,12 @@
-# Groove plugin plan
+# Groover plugin plan
 
-Groove 1.0.0 is an Open MPC VST2 insert for the Gen 1 MPC One and Gen 2 builds. The insert and CLI share the C engine, JSON reader, clip transaction, and verification. WAV extraction runs on the Mac for this candidate.
+Groover 1.0.0 is an Open MPC VST2 insert for the Gen 1 MPC One and Gen 2 builds. The insert and CLI share the C engine, JSON reader, clip transaction, and verification. WAV extraction runs on the Mac for this candidate.
 
 ## Screens and controls
 
 **Groove.** Show the current template, Amount from 0 to 200%, Target, and Velocity from 0 to 100%. The first Apply tap previews the selected row, affected clips and hits, and the range of timing shifts. The second tap submits the edit and shows the verified clip count. Undo uses the same two-tap gesture.
 
-Resolve Selected from the bridge's current selected column and row. Track 1 through Track 8 pick a numbered track. Tracks 1–8 and All use populated note clips in the active row. The worker also lists up to 32 valid user grooves from `Groove/` beside the module. Saved settings identify the chosen template by filename, so recall survives reordering in the picker.
+Resolve Selected from the bridge's current selected column and row. Track 1 through Track 8 pick a numbered track. Tracks 1–8 and All use populated note clips in the active row. The worker also lists up to 32 valid user grooves from `Groover/` beside the module (with `Groove/` as fallback). Saved settings identify the chosen template by filename, so recall survives reordering in the picker.
 
 The first bank of four Q-Links maps to Groove, Amount, Target, and Velocity. Touch arrows step through templates. Apply and Undo are touch buttons with a neutral saved value, and are excluded from automation and project chunks. The second tap is eligible only after the first preview is ready and the duplicate-touch interval has passed. Restoring a chunk or changing a setting clears confirmation. This uses Recorder's inert first parameter and reserves every existing parameter index for future builds.
 

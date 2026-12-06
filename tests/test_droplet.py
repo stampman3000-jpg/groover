@@ -10,7 +10,7 @@ import wave
 
 
 app = Path(sys.argv[1]).resolve()
-binary = app / "Contents" / "MacOS" / "GrooveExtract"
+binary = app / "Contents" / "MacOS" / "GrooverExtract"
 
 with tempfile.TemporaryDirectory() as scratch:
     root = Path(scratch)
@@ -34,4 +34,4 @@ with tempfile.TemporaryDirectory() as scratch:
         data = json.loads((target / (wav.stem + suffix + ".json")).read_text())
         assert (data["bars"], data["resolution"], data["name"]) == (1, 16, wav.stem)
 
-print("Groove Extract droplet: WAV inspection, extraction and unique JSON paths passed")
+print("Groover Extract droplet: WAV inspection, extraction and unique JSON paths passed")

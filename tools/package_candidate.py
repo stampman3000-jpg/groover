@@ -44,10 +44,10 @@ for arch, file_key, machine, elf_class, list_name in (
             "kind": "effect", "category": "Effect", "numInputs": 2, "numOutputs": 2,
             "version": version, file_key: cfg["so"]}
     (staged / "plugin.json").write_text(json.dumps(meta, indent=2) + "\n")
-    (staged / "Groove").mkdir(exist_ok=True)
-    (staged / "Groove" / "README.txt").write_text("Copy extracted groove JSON files here, then reopen the plugin.\n")
+    (staged / "Groover").mkdir(exist_ok=True)
+    (staged / "Groover" / "README.txt").write_text("Copy extracted groove JSON files here, then reopen the plugin.\n")
     shutil.copy2(VST / "build" / "pluginlist-entry.xml", destination / list_name)
     (ROOT / "dist").mkdir(exist_ok=True)
-    output = ROOT / "dist" / f"Groove-{version}-candidate-mpc-{arch}"
+    output = ROOT / "dist" / f"{cfg['name']}-{version}-candidate-mpc-{arch}"
     zip_path = shutil.make_archive(str(output), "zip", root_dir=destination, base_dir=folder)
     print(zip_path)

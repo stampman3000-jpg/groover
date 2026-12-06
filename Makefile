@@ -14,10 +14,10 @@ EDIT_SOURCES := src/bridge.cpp src/edits.cpp src/templates.cpp
 EDIT_HEADERS := src/bridge.hpp src/edits.hpp src/templates.hpp src/json_io.hpp src/groove.h third_party/nlohmann/json.hpp
 
 ifeq ($(shell uname -s),Darwin)
-PLUGIN_LIB ?= $(PLUGIN_BUILD)/groove.dylib
+PLUGIN_LIB ?= $(PLUGIN_BUILD)/groover.dylib
 PLUGIN_LINK := -dynamiclib
 else
-PLUGIN_LIB ?= $(PLUGIN_BUILD)/groove.so
+PLUGIN_LIB ?= $(PLUGIN_BUILD)/groover.so
 PLUGIN_LINK := -shared -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--no-undefined -ldl
 endif
 
@@ -128,13 +128,13 @@ candidate: mpc-armv7 mpc-aarch64
 	$(PYTHON) tools/package_candidate.py
 
 droplet: | $(BUILD)
-	mkdir -p "$(BUILD)/Groove Extract.app/Contents/MacOS" "$(BUILD)/Groove Extract.app/Contents/Resources"
-	cp tools/GrooveExtract-Info.plist "$(BUILD)/Groove Extract.app/Contents/Info.plist"
+	mkdir -p "$(BUILD)/Groover Extract.app/Contents/MacOS" "$(BUILD)/Groover Extract.app/Contents/Resources"
+	cp tools/GrooveExtract-Info.plist "$(BUILD)/Groover Extract.app/Contents/Info.plist"
 	swiftc -O -parse-as-library -module-cache-path "$(BUILD)/swift-cache" tools/GrooveExtract.swift \
-		-o "$(BUILD)/Groove Extract.app/Contents/MacOS/GrooveExtract"
-	cp src/groove_extract.py "$(BUILD)/Groove Extract.app/Contents/Resources/groove_extract.py"
-	codesign --force --sign - "$(BUILD)/Groove Extract.app"
+		-o "$(BUILD)/Groover Extract.app/Contents/MacOS/GrooverExtract"
+	cp src/groove_extract.py "$(BUILD)/Groover Extract.app/Contents/Resources/groove_extract.py"
+	codesign --force --sign - "$(BUILD)/Groover Extract.app"
 
 droplet-test: droplet
-	$(PYTHON) tests/test_droplet.py "$(BUILD)/Groove Extract.app"
-	codesign --verify --deep --strict "$(BUILD)/Groove Extract.app"
+	$(PYTHON) tests/test_droplet.py "$(BUILD)/Groover Extract.app"
+	codesign --verify --deep --strict "$(BUILD)/Groover Extract.app"

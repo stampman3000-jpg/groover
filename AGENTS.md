@@ -1,16 +1,16 @@
-# Groove
+# Groover
 
-Groove 1.0.0 applies repeating microtiming and velocity templates to MPC note clips through the public MPC Clip Bridge. The native C engine is shared by the Mac/MPC CLI and the MPC insert.
+Groover 1.0.0 applies repeating microtiming and velocity templates (plus Gaussian humanisation) to MPC note clips through the public MPC Clip Bridge. The native C engine is shared by the Mac/MPC CLI and the MPC insert.
 
 ## Map
 
 - `src/groove.c` and `src/groove.h` contain the portable, allocation-free timing and Gaussian humaniser engine. Keep tick math at 960 PPQ and preserve the exact 0% behaviour.
 - `grooves/` is the preset source. `tools/build_presets.py` generates the compiled table under `build/` (including optional `category`, defaulting to `Other/User`).
 - `src/cli.cpp` owns CLI arguments and preview output. `src/edits.cpp` owns shared planning (groove followed by optional humaniser), snapshot recovery and readback verification. `src/bridge.cpp` owns the local and SSH transports and epoch-pinned writes.
-- `src/plugin.cpp` owns the VST engine adapter. Its worker loads user grooves from `Groove/` beside the module and handles edits. `vst/` contains the Open MPC config, parameter lock, layout, and `skin_post.py` house-style faceplate/keycaps. Keep parameter indices and UID stable.
+- `src/plugin.cpp` owns the VST engine adapter (`groover.so`). Its worker loads user grooves from `Groover/` beside the module (with `Groove/` as fallback) and handles edits. `vst/` contains the Open MPC config, parameter lock, layout, and `skin_post.py` night-mode hardware skin. Keep parameter indices and UID stable.
 - `tools/prepare_wrapper.py` generates the float passthrough wrapper from the checked-out MIT Open MPC SDK. Keep sockets, file access and edit work off the audio and UI paths.
 - `src/groove_extract.py` is the offline PCM WAV extractor. `tests/test_extract.py` generates the audio fixtures.
-- `tools/GrooveExtract.swift` is the native Mac droplet. It saves locally to Documents. `TESTING-ON-MPC.md` is the hardware checklist.
+- `tools/GrooveExtract.swift` is the native Mac droplet (`Groover Extract.app`). It saves locally to Documents. `TESTING-ON-MPC.md` is the hardware checklist.
 
 ## Test and build
 

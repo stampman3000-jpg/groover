@@ -97,8 +97,9 @@ class PluginTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="groove-vst.", dir="/tmp")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.grooves = self.root / "Groove"
+        self.grooves = self.root / "Groover"
         self.grooves.mkdir()
+        self.legacy_grooves = self.root / "Groove"
         self.lib = self.root / PLUGIN.name
         shutil.copy2(PLUGIN, self.lib)
         self.sock = self.root / "sock"
@@ -234,6 +235,12 @@ class PluginTest(unittest.TestCase):
         self.write_groove("01-jazz.json", "Blue Note", category="Jazz")
         self.write_groove("02-funk.json", "JB Pocket", category="Funk")
         self.write_groove("03-plain.json", "Plain User")
+        # Legacy Groove/ folder is also read as a fallback
+        self.legacy_grooves.mkdir()
+        legacy = json.loads((ROOT / "grooves" / "swing-62.json").read_text())
+        legacy["name"] = "Legacy African"
+        legacy["category"] = "African"
+        (self.legacy_grooves / "04-legacy.json").write_text(json.dumps(legacy))
         host = self.open()
 
         # Default category Other/User holds grooves without a category field
@@ -251,8 +258,12 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(host.display("category"), "Funk")
         self.assertEqual(host.display("groove"), "JB Pocket")
 
-        # Empty category (African = 4) reports empty cleanly
+        # Legacy Groove/ fallback groove shows up under African
         host.set("category", 4 / 6)
+        self.assertEqual(host.display("groove"), "Legacy African")
+
+        # Empty category (Shuffle = 1) reports empty cleanly
+        host.set("category", 1 / 6)
         self.assertEqual(host.display("groove"), "Empty (0 grooves)")
 
     def test_humaniser_determinism_and_single_undo_after_groove_plus_humanise(self):
