@@ -219,7 +219,11 @@ std::string Bridge::endpoint() const {
 std::string Bridge::ctl(std::vector<std::string> args) const {
     const auto command = args.front();
     args.insert(args.begin(), client_);
-    std::unique_ptr<FILE, decltype(&fclose)> output(tmpfile(), fclose);
+    // A function-pointer deleter picks up fclose's attributes and fails -Werror on GCC 13.
+    struct CloseFile {
+        void operator()(FILE *file) const { if (file) std::fclose(file); }
+    };
+    std::unique_ptr<FILE, CloseFile> output(tmpfile());
     if (!output)
         system_error("open mpc-clip-ctl output file");
     int child = spawn(std::move(args), socket_, fileno(output.get()));
