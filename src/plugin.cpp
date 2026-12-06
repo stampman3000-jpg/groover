@@ -4,6 +4,7 @@ extern "C" {
 
 #include "edits.hpp"
 #include "templates.hpp"
+#include "user_import.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,10 +25,10 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr int user_limit = 32;
-constexpr int last_target = 10;
+constexpr int user_limit = 128;
+constexpr int last_fallback_target = 10;
 constexpr int category_count = 7;
-constexpr int state_version = 2;
+constexpr int state_version = 3;
 constexpr auto confirm_delay = 450ms;
 constexpr auto confirm_window = 15s;
 constexpr auto default_preset = "straight-humanised";
@@ -79,6 +80,13 @@ enum Action : unsigned { none, apply, undo };
 struct UserPreset {
     uint32_t id;
     UserGroove groove;
+    std::string warning;
+};
+
+struct LiveTrack {
+    int col = 0;
+    std::string type;
+    std::string name;
 };
 
 struct Preset {
@@ -86,6 +94,7 @@ struct Preset {
     const char *name;
     int category;
     const GrooveTemplate *pattern;
+    const char *warning;
 };
 
 struct Preparation {
@@ -120,12 +129,14 @@ private:
     static constexpr uint32_t confirm_bit = 4u;
     static constexpr uint32_t changed_seed_bit = 1u;
     static constexpr uint32_t changed_groove_bit = 2u;
+    static constexpr uint32_t changed_target_bit = 4u;
 
     void changed();
     void press(Action action);
     void work();
     void status(const char *text, const char *preview = "");
     void scan();
+    bool refresh_tracks(Bridge &bridge, bool initial);
     Preparation prepare(Bridge &bridge, Action action, uint32_t revision);
     void finish(Bridge &bridge, Preparation &ready);
     Preset preset(int index) const;
@@ -145,6 +156,15 @@ private:
     std::atomic<int> amount_{100};
     std::atomic<int> velocity_{100};
     std::atomic<int> target_{0};
+    std::atomic<int> target_max_{last_fallback_target};
+    std::mutex tracks_lock_;
+    std::vector<LiveTrack> live_tracks_;
+    bool tracks_live_ = false;
+    uint32_t tracks_epoch_ = 0;
+    uint32_t tracks_rev_ = 0;
+    bool target_is_named_ = false;
+    int target_named_col_ = -1;
+    char target_named_name_[64] = "";
     std::atomic<int> hum_timing_{0};
     std::atomic<int> hum_velocity_{0};
     std::atomic<int> hum_seed_{1};
@@ -182,10 +202,11 @@ Preset Plugin::preset(int index) const {
     const int builtins = static_cast<int>(groove_preset_count);
     if (index < builtins) {
         const auto &factory = groove_presets[index];
-        return {preset_id(factory.id), factory.name, category_index(factory.category), &factory.pattern};
+        return {preset_id(factory.id), factory.name, category_index(factory.category), &factory.pattern, ""};
     }
     const auto &user = users_[index - builtins];
-    return {user.id, user.groove.name.c_str(), category_index(user.groove.category.c_str()), &user.groove.pattern};
+    return {user.id, user.groove.name.c_str(), category_index(user.groove.category.c_str()),
+            &user.groove.pattern, user.warning.c_str()};
 }
 
 int Plugin::index_of(uint32_t id) const {
@@ -259,13 +280,18 @@ void Plugin::set(const char *key, const char *value) {
         int version, amount, velocity, target;
         int cat = default_category();
         int h_timing = 0, h_vel = 0, h_seed = 1, h_tight = 0;
+        int named_col = -1;
         unsigned id;
-        int fields = sscanf(value, "Groove %d %x %d %d %d %d %d %d %d %d",
+        int consumed = 0;
+        int fields = sscanf(value, "Groove %d %x %d %d %d %d %d %d %d %d %d%n",
                             &version, &id, &amount, &velocity, &target,
-                            &cat, &h_timing, &h_vel, &h_seed, &h_tight);
-        if ((fields == 10 && version == 2) || (fields == 5 && version == 1)) {
+                            &cat, &h_timing, &h_vel, &h_seed, &h_tight, &named_col, &consumed);
+        const bool valid_v3 = (fields == 11 && version == 3);
+        const bool valid_v2 = (fields >= 10 && version == 2);
+        const bool valid_v1 = (fields >= 5 && version == 1);
+        if (valid_v3 || valid_v2 || valid_v1) {
             if (amount >= 0 && amount <= 200 && velocity >= 0 && velocity <= 100 &&
-                target >= 0 && target <= last_target &&
+                target >= 0 && target <= 65 &&
                 cat >= 0 && cat < category_count &&
                 h_timing >= 0 && h_timing <= 60 && h_vel >= 0 && h_vel <= 100 &&
                 h_seed >= 1 && h_seed <= 999 && h_tight >= 0 && h_tight <= 1) {
@@ -277,11 +303,21 @@ void Plugin::set(const char *key, const char *value) {
                 category_ = cat;
                 amount_ = amount;
                 velocity_ = velocity;
-                target_ = target;
+                target_ = std::clamp(target, 0, target_max_.load());
                 hum_timing_ = h_timing;
                 hum_velocity_ = h_vel;
                 hum_seed_ = h_seed;
                 hum_tight_ = h_tight;
+                std::lock_guard<std::mutex> lock(tracks_lock_);
+                if (valid_v3 && named_col >= 0 && consumed > 0 && value[consumed] == '|') {
+                    target_is_named_ = true;
+                    target_named_col_ = named_col;
+                    snprintf(target_named_name_, sizeof target_named_name_, "%s", value + consumed + 1);
+                } else {
+                    target_is_named_ = false;
+                    target_named_col_ = -1;
+                    target_named_name_[0] = '\0';
+                }
             }
         }
         return;
@@ -341,6 +377,24 @@ void Plugin::set(const char *key, const char *value) {
         }
         return;
     }
+    if (!strcmp(key, "target")) {
+        const int setting = std::clamp(n, 0, target_max_.load(std::memory_order_relaxed));
+        if (target_.exchange(setting) != setting) {
+            std::unique_lock<std::mutex> lock(tracks_lock_, std::try_to_lock);
+            if (lock && tracks_live_ && setting >= 1 && setting <= static_cast<int>(live_tracks_.size())) {
+                const auto &tr = live_tracks_[static_cast<size_t>(setting - 1)];
+                target_is_named_ = true;
+                target_named_col_ = tr.col;
+                snprintf(target_named_name_, sizeof target_named_name_, "%s", tr.name.c_str());
+            } else if (lock) {
+                target_is_named_ = false;
+                target_named_col_ = -1;
+                target_named_name_[0] = '\0';
+            }
+            changed();
+        }
+        return;
+    }
     auto update = [&](std::atomic<int> &param, int low, int high) {
         const int setting = std::clamp(n, low, high);
         if (param.exchange(setting) != setting)
@@ -350,8 +404,6 @@ void Plugin::set(const char *key, const char *value) {
         update(amount_, 0, 200);
     else if (!strcmp(key, "velocity"))
         update(velocity_, 0, 100);
-    else if (!strcmp(key, "target"))
-        update(target_, 0, last_target);
     else if (!strcmp(key, "hum_timing"))
         update(hum_timing_, 0, 60);
     else if (!strcmp(key, "hum_velocity"))
@@ -378,18 +430,33 @@ int Plugin::poll_changed(char *key, int size) {
         snprintf(key, size, "groove");
         return 1;
     }
+    if (mask & changed_target_bit) {
+        engine_changed_mask_.fetch_and(~changed_target_bit, std::memory_order_relaxed);
+        snprintf(key, size, "target");
+        return 1;
+    }
     return 0;
 }
 
 int Plugin::get(const char *key, char *out, int size) {
     if (size <= 0)
         return 0;
-    if (!strcmp(key, "state"))
-        return snprintf(out, size, "Groove %d %08x %d %d %d %d %d %d %d %d",
+    if (!strcmp(key, "state")) {
+        int named_col = -1;
+        char named_copy[64] = "";
+        {
+            std::unique_lock<std::mutex> lock(tracks_lock_, std::try_to_lock);
+            if (lock && target_is_named_) {
+                named_col = target_named_col_;
+                snprintf(named_copy, sizeof named_copy, "%s", target_named_name_);
+            }
+        }
+        return snprintf(out, size, "Groove %d %08x %d %d %d %d %d %d %d %d %d|%s",
                         state_version, selection_.load(),
                         amount_.load(), velocity_.load(), target_.load(),
                         category_.load(), hum_timing_.load(), hum_velocity_.load(),
-                        hum_seed_.load(), hum_tight_.load());
+                        hum_seed_.load(), hum_tight_.load(), named_col, named_copy);
+    }
     if (!strcmp(key, "category"))
         return snprintf(out, size, "%d", category_.load());
     if (!strcmp(key, "category_name_text") || !strcmp(key, "category_display"))
@@ -413,6 +480,28 @@ int Plugin::get(const char *key, char *out, int size) {
         return snprintf(out, size, "%d", velocity_.load());
     if (!strcmp(key, "target"))
         return snprintf(out, size, "%d", target_.load());
+    if (!strcmp(key, "target_display")) {
+        const int t = target_.load();
+        std::unique_lock<std::mutex> lock(tracks_lock_, std::try_to_lock);
+        if (lock && tracks_live_) {
+            if (t == 0)
+                return snprintf(out, size, "Selected");
+            if (t >= 1 && t <= static_cast<int>(live_tracks_.size())) {
+                const auto &tr = live_tracks_[static_cast<size_t>(t - 1)];
+                if (!tr.name.empty())
+                    return snprintf(out, size, "%d: %s", tr.col + 1, tr.name.c_str());
+                return snprintf(out, size, "Track %d", tr.col + 1);
+            }
+            return snprintf(out, size, "All");
+        }
+        if (t == 0)
+            return snprintf(out, size, "Selected");
+        if (t >= 1 && t <= 8)
+            return snprintf(out, size, "Track %d", t);
+        if (t == 9)
+            return snprintf(out, size, "Tracks 1–8");
+        return snprintf(out, size, "All");
+    }
     if (!strcmp(key, "hum_timing"))
         return snprintf(out, size, "%d", hum_timing_.load());
     if (!strcmp(key, "hum_timing_display")) {
@@ -449,32 +538,78 @@ void Plugin::status(const char *text, const char *preview) {
 
 void Plugin::scan() {
     unsigned skipped = 0;
+    std::string first_warning;
+    const double host_bpm = bpm_.load(std::memory_order_relaxed);
     auto scan_dir = [&](const fs::path &dir) {
-        for (const auto &file : groove_files(dir)) {
-            if (stop_ || users_.size() == user_limit)
+        if (stop_ || users_.size() >= user_limit)
+            return;
+        auto found = scan_user_directory(dir, host_bpm, user_limit - users_.size());
+        skipped += found.skipped;
+        if (first_warning.empty() && !found.warning.empty())
+            first_warning = found.warning;
+        for (auto &item : found.grooves) {
+            if (stop_ || users_.size() >= user_limit)
                 break;
-            try {
-                auto groove = read_groove(file);
-                const uint32_t id = hash_id(file.filename().c_str(), hash_id("user:"));
-                const bool duplicate = std::any_of(users_.begin(), users_.end(),
-                                                   [&](const auto &other) { return id == other.id; });
-                if (duplicate || index_of(id) >= 0)
-                    ++skipped;
-                else
-                    users_.push_back({id, std::move(groove)});
-            } catch (const std::exception &) {
+            const uint32_t id = hash_id(item.groove.file.filename().c_str(), hash_id("user:"));
+            const bool duplicate = std::any_of(users_.begin(), users_.end(),
+                                               [&](const auto &other) { return id == other.id; });
+            if (duplicate || index_of(id) >= 0)
                 ++skipped;
-            }
+            else
+                users_.push_back({id, std::move(item.groove), std::move(item.warning)});
         }
     };
     scan_dir(directory_);
     scan_dir(legacy_directory_);
-    char text[64];
+    char text[96];
     if (users_.empty() && !skipped)
         snprintf(text, sizeof text, "Ready");
     else
         snprintf(text, sizeof text, "Ready. %zu user grooves, %u skipped", users_.size(), skipped);
-    status(text);
+    status(text, first_warning.c_str());
+}
+
+bool Plugin::refresh_tracks(Bridge &bridge, bool initial) {
+    try {
+        bridge.open_socket(stop_);
+        const auto project = bridge.hello();
+        {
+            std::lock_guard<std::mutex> lock(tracks_lock_);
+            if (!initial && tracks_live_ && project.epoch == tracks_epoch_ && project.revision == tracks_rev_)
+                return true;
+        }
+        const auto raw_tracks = bridge.tracks();
+        std::vector<LiveTrack> playable;
+        for (const auto &[col, tr] : raw_tracks) {
+            if (playable.size() >= 64)
+                break;
+            if (tr.type == "drum" || tr.type == "midi" || tr.type == "keygroup" || tr.type == "plugin")
+                playable.push_back({col, tr.type, tr.name});
+        }
+        const int new_max = static_cast<int>(playable.size()) + 1;
+        {
+            std::lock_guard<std::mutex> lock(tracks_lock_);
+            live_tracks_ = std::move(playable);
+            tracks_live_ = true;
+            tracks_epoch_ = project.epoch;
+            tracks_rev_ = project.revision;
+            target_max_.store(new_max, std::memory_order_relaxed);
+            if (target_.load() > new_max)
+                target_.store(0);
+            engine_changed_mask_.fetch_or(changed_target_bit, std::memory_order_relaxed);
+        }
+        return true;
+    } catch (const std::exception &) {
+        std::lock_guard<std::mutex> lock(tracks_lock_);
+        const bool was_live = tracks_live_;
+        tracks_live_ = false;
+        target_max_.store(last_fallback_target, std::memory_order_relaxed);
+        if (target_.load() > last_fallback_target)
+            target_.store(0);
+        if (was_live)
+            engine_changed_mask_.fetch_or(changed_target_bit, std::memory_order_relaxed);
+        return false;
+    }
 }
 
 Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
@@ -501,16 +636,55 @@ Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
         options.humanise_velocity = static_cast<uint16_t>(h_vel);
         options.humanise_seed = static_cast<uint32_t>(hum_seed_.load());
         options.humanise_tight_downbeats = hum_tight_.load() != 0;
-        int target = target_;
-        if (target == last_target) {
-            options.all = true;
-        } else if (target == last_target - 1) {
-            options.tracks = {0, 1, 2, 3, 4, 5, 6, 7};
-            options.skip_missing = true;
+        const int target = target_.load();
+        bool live_mode = false;
+        int live_count = 0;
+        int chosen_col = -1;
+        bool check_named = false;
+        std::string expected_name;
+        {
+            std::lock_guard<std::mutex> lock(tracks_lock_);
+            live_mode = tracks_live_;
+            live_count = static_cast<int>(live_tracks_.size());
+            if (live_mode && target >= 1 && target <= live_count) {
+                if (target_is_named_) {
+                    chosen_col = target_named_col_;
+                    expected_name = target_named_name_;
+                    check_named = true;
+                } else {
+                    chosen_col = live_tracks_[static_cast<size_t>(target - 1)].col;
+                    expected_name = live_tracks_[static_cast<size_t>(target - 1)].name;
+                    check_named = true;
+                }
+            }
+        }
+        if (live_mode) {
+            if (target == 0) {
+                if (project.selected_column < 0)
+                    throw std::runtime_error("Choose a track or a numbered target.");
+                options.tracks.insert(project.selected_column);
+            } else if (target <= live_count) {
+                if (check_named) {
+                    const auto current_tracks = bridge.tracks();
+                    auto it = current_tracks.find(chosen_col);
+                    if (it == current_tracks.end() || it->second.name != expected_name)
+                        throw std::runtime_error("Target track changed or reordered; reselect Target.");
+                }
+                options.tracks.insert(chosen_col);
+            } else {
+                options.all = true;
+            }
         } else {
-            if (target == 0 && project.selected_column < 0)
-                throw std::runtime_error("Choose a track or a numbered target.");
-            options.tracks.insert(target == 0 ? project.selected_column : target - 1);
+            if (target == last_fallback_target) {
+                options.all = true;
+            } else if (target == last_fallback_target - 1) {
+                options.tracks = {0, 1, 2, 3, 4, 5, 6, 7};
+                options.skip_missing = true;
+            } else {
+                if (target == 0 && project.selected_column < 0)
+                    throw std::runtime_error("Choose a track or a numbered target.");
+                options.tracks.insert(target == 0 ? project.selected_column : target - 1);
+            }
         }
 
         GrooveTemplate neutral{};
@@ -577,14 +751,21 @@ void Plugin::finish(Bridge &bridge, Preparation &ready) {
 void Plugin::work() {
     sched_param schedule{};
     pthread_setschedparam(pthread_self(), SCHED_OTHER, &schedule);
+    Bridge bridge;
     try {
         scan();
     } catch (const std::exception &) {
         status("Could not read Groover folder");
     }
+    if (!refresh_tracks(bridge, true)) {
+        std::lock_guard<std::mutex> lock(status_lock_);
+        if (strncmp(status_, "Ready", 5) == 0 && !preview_[0])
+            snprintf(preview_, sizeof preview_, "Clip Bridge offline - fixed targets");
+    }
     library_ready_.store(true, std::memory_order_release);
     Preparation staged;
-    Bridge bridge;
+    auto last_poll = Clock::now();
+    uint32_t last_shown_selection = selection_.load();
     while (!stop_) {
         try {
             const uint32_t revision = revision_.load() & revision_mask;
@@ -599,6 +780,19 @@ void Plugin::work() {
                 if (can_confirm_.exchange(ticket) != ticket)
                     status(staged.action == apply ? "Tap Apply again to write" : "Tap Undo again to restore",
                            staged.preview.data());
+            }
+
+            const uint32_t cur_sel = selection_.load();
+            if (staged.action == none && !writing_ && cur_sel != last_shown_selection) {
+                last_shown_selection = cur_sel;
+                const int idx = index_of(cur_sel);
+                if (idx >= 0 && preset(idx).warning && preset(idx).warning[0])
+                    status("Ready", preset(idx).warning);
+            }
+
+            if (staged.action == none && !writing_ && mailbox_.load() == 0 && (now - last_poll) >= 500ms) {
+                last_poll = now;
+                refresh_tracks(bridge, false);
             }
 
             const uint32_t event = mailbox_.exchange(0);

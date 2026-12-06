@@ -35,6 +35,12 @@ class FakeBridge(socketserver.UnixStreamServer):
         self.manual_edit = None
         self.switch_on_replace = False
         self.truncate_read = False
+        self.tracks_list = [
+            (0, "drum", "Kit One", "", "010203"),
+            (2, "plugin", "Keys = Pad", "Twenty", "000000"),
+            (3, "audio", "Audio", "", "000000"),
+            (4, "midi", "Empty", "", "000000"),
+        ]
         self.clips = {
             # Notes are tick, pitch, velocity, duration and probability.
             (0, 0): (3840, 0, [(0, 36, 110, 95, 100), (243, 42, 90, 125, 60),
@@ -53,11 +59,12 @@ class FakeBridge(socketserver.UnixStreamServer):
                     f"epoch={self.epoch} rev={self.revision} ready=1 cols=5 rows=3 "
                     f"sel_col={self.selected[0]} sel_row={self.selected[1]} seq_mode={int(self.selected[1] == 0)}\n")
         if name == "TRACKS":
-            return ('TRACK col=0 type=drum name="Kit One" plugin="" color=010203\n'
-                    'TRACK col=2 type=plugin name="Keys = Pad" plugin="Twenty" color=000000\n'
-                    'TRACK col=3 type=audio name="Audio" plugin="" color=000000\n'
-                    'TRACK col=4 type=midi name="Empty" plugin="" color=000000\n'
-                    "END count=4\n")
+            lines = [
+                f'TRACK col={col} type={kind} name="{tname}" plugin="{plug}" color={colhex}'
+                for col, kind, tname, plug, colhex in self.tracks_list
+            ]
+            lines.append(f"END count={len(lines)}")
+            return "\n".join(lines) + "\n"
         if name == "LIST":
             lines = []
             for (col, row), (length, loop, notes) in sorted(self.clips.items()):

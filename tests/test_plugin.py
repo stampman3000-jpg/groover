@@ -1,18 +1,22 @@
 """Host-level tests using the actual VST2 entry point and fake MPC bridge."""
 
+from array import array
 import copy
 import ctypes as ct
+import gzip
 import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 import threading
 import time
 import unittest
 from unittest.mock import patch
+import wave
 
 from test_cli import FakeBridge
 
@@ -22,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PARAM_DEFS = json.loads((ROOT / "vst" / "params.json").read_text())["params"]
 PARAMS = {param["key"]: i for i, param in enumerate(PARAM_DEFS)}
 GROOVE_MAX = next(param["max"] for param in PARAM_DEFS if param["key"] == "groove")
+TARGET_MAX = next(param["max"] for param in PARAM_DEFS if param["key"] == "target")
 
 
 def factory_presets():
@@ -236,7 +241,9 @@ class PluginTest(unittest.TestCase):
     def test_numbered_target_uses_current_row_and_keeps_velocity_at_zero(self):
         self.server.selected = (0, 1)
         host = self.open()
-        host.set("target", 3 / 10)
+        # Live tracks: 0=Selected, 1="1: Kit One", 2="3: Keys = Pad" (col 2), 3="5: Empty", 4=All
+        host.set("target", 2 / TARGET_MAX)
+        self.assertEqual(host.display("target"), "3: Keys = Pad")
         host.set("category", 0 / 6)  # Swing
         swing = next(index for index, path in enumerate(category_presets("swing")) if path.stem == "swing-62")
         host.set("groove", swing / GROOVE_MAX)
@@ -251,6 +258,129 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(self.server.clips[2, 1], (2880, 0, [(778, 55, 70, 80, 100)]))
         for target in before.keys() - {(2, 1)}:
             self.assertEqual(self.server.clips[target], before[target])
+
+    def test_dynamic_target_fallback_and_reorder_safety(self):
+        # 1. Live track list skips audio tracks and displays real names
+        host = self.open()
+        self.assertEqual(host.display("target"), "Selected")
+        host.set("target", 1 / TARGET_MAX)
+        self.assertEqual(host.display("target"), "1: Kit One")
+        host.set("target", 2 / TARGET_MAX)
+        self.assertEqual(host.display("target"), "3: Keys = Pad")
+        host.set("target", 3 / TARGET_MAX)
+        self.assertEqual(host.display("target"), "5: Empty")
+        host.set("target", 4 / TARGET_MAX)
+        self.assertEqual(host.display("target"), "All")
+
+        # 2. Reordering tracks refuses to write to the wrong track
+        host.set("target", 2 / TARGET_MAX)
+        self.assertEqual(host.display("target"), "3: Keys = Pad")
+        self.server.tracks_list = [
+            (0, "drum", "Kit One", "", "010203"),
+            (2, "plugin", "Digifex", "Digifex", "000000"),
+            (4, "midi", "Keys = Pad", "", "000000"),
+        ]
+        self.server.revision += 1
+        before = copy.deepcopy(self.server.clips)
+        host.tap("apply")
+        self.wait_status(host, "Target track changed or reordered")
+        self.assertEqual(self.server.clips, before)
+        host.close()
+
+        # 3. Offline bridge falls back to fixed Target list with status note
+        with patch.dict(os.environ, MPC_EXT_SOCK=str(self.root / "missing.sock")):
+            offline = self.open()
+            self.assertIn("Bridge offline", offline.display("preview"))
+            offline.set("target", 3 / TARGET_MAX)
+            self.assertEqual(offline.display("target"), "Track 3")
+            offline.set("target", 9 / TARGET_MAX)
+            self.assertEqual(offline.display("target"), "Tracks 1–8")
+            offline.set("target", 10 / TARGET_MAX)
+            self.assertEqual(offline.display("target"), "All")
+
+    def test_user_wav_mid_agr_import_caching_and_bad_files(self):
+        # 1. Synthetic swung 16th drum loop WAV (120 BPM, 1 bar = 2.0s at 16 kHz)
+        # Offbeat 16ths shifted +20 ms = +38 ticks at 120 BPM (960 PPQ)
+        rate = 16000
+        samples = array("h", [0]) * (2 * rate)
+        for step in range(16):
+            shift = int(0.020 * rate) if (step % 2 == 1) else 0
+            hit = step * (rate // 8) + shift
+            for i in range(40):
+                if hit + i < len(samples):
+                    samples[hit + i] = int(26000 * (-1) ** i * (1 - i / 40))
+        wav_path = self.grooves / "10-break.wav"
+        with wave.open(str(wav_path), "wb") as audio:
+            audio.setparams((1, 2, rate, len(samples), "NONE", "not compressed"))
+            audio.writeframes(samples.tobytes())
+
+        # 2. Synthetic Standard MIDI File (.mid) with +40 tick offbeat swing at 480 PPQ
+        def vlq(n):
+            out = [n & 0x7F]
+            n >>= 7
+            while n:
+                out.append((n & 0x7F) | 0x80)
+                n >>= 7
+            return bytes(reversed(out))
+
+        events = bytearray()
+        last = 0
+        for step in range(16):
+            t = step * 120 + (20 if step % 2 == 1 else 0)  # +20 at 480 PPQ = +40 at 960 PPQ
+            events += vlq(t - last) + bytes([0x99, 42, 100])
+            events += vlq(10) + bytes([0x89, 42, 0])
+            last = t + 10
+        events += b"\x00\xFF\x2F\x00"
+        midi = (b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480) +
+                b"MTrk" + struct.pack(">I", len(events)) + bytes(events))
+        (self.grooves / "20-loop.mid").write_bytes(midi)
+
+        # 3. Synthetic Ableton .agr (gzipped XML) with +50 tick offbeat swing
+        xml_notes = "".join(
+            f'<MidiNoteEvent Time="{step * 0.25 + (50 / 960 if step % 2 == 1 else 0):.6f}" '
+            f'Duration="0.125" Velocity="100" />'
+            for step in range(16)
+        )
+        agr_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Ableton><Groove><TimingAmount Value="1" /><VelocityAmount Value="1" />'
+            f'<LoopEnd Value="4" /><MidiClip>{xml_notes}</MidiClip></Groove></Ableton>'
+        ).encode("utf-8")
+        (self.grooves / "30-ableton.agr").write_bytes(gzip.compress(agr_xml))
+
+        # 4. Corrupt files should be skipped cleanly without crashing
+        (self.grooves / "90-bad.wav").write_bytes(b"not a wav")
+        (self.grooves / "91-bad.mid").write_bytes(b"not a midi")
+        (self.grooves / "92-bad.agr").write_bytes(b"\x1f\x8bcorrupt gzip")
+
+        host = self.open()
+        self.assertIn("3 user grooves, 3 skipped", host.display("status"))
+        # WAV extraction cached a JSON beside the WAV
+        cache_json = self.grooves / "10-break.json"
+        self.assertTrue(cache_json.is_file())
+        cached = json.loads(cache_json.read_text())
+        self.assertGreater(cached["slots"][1]["offset_ticks"], 25)
+
+        # All 3 imported grooves appear in Other/User after the factory 'other' presets
+        other_count = len(category_presets("other"))
+        host.set("groove", other_count / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "10-break")
+        host.set("groove", (other_count + 1) / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "20-loop")
+        host.set("groove", (other_count + 2) / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "30-ableton")
+
+        # Applying the imported .mid groove writes the expected +40 tick offset to the fake clip
+        host.set("groove", (other_count + 1) / GROOVE_MAX)
+        host.set("amount", 100 / 200)
+        host.set("velocity", 0)
+        host.tap("apply")
+        self.wait_status(host, "Tap Apply again")
+        host.tap("apply")
+        self.wait_status(host, "Applied to 1 clips")
+        _, _, notes = self.server.clips[0, 0]
+        # Original note at tick 243 (step 1 = 240) moves to 240 + 40 = 280
+        self.assertEqual(notes[1][0], 280)
 
     def test_category_grouping_and_missing_category_defaults_to_other_user(self):
         self.write_groove("01-jazz.json", "Blue Note", category="Jazz")

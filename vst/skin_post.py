@@ -363,6 +363,15 @@ def finish_skin(folder):
         hardware_button((w, h), label_text, led_off, led_on, False, tsize, bg=bg_col).save(skin / data["offImage"])
         hardware_button((w, h), label_text, led_off, led_on, True, tsize, bg=bg_col).save(skin / data["onImage"])
 
+    # 6. Tighten Q-Link column highlight boxes to frame each spatial group with even padding
+    page["tabs"][0]["qlinkBoundsData"] = [
+        "41 102 1198 76",   # Col 1: Category + Groove Template OLED bar
+        "63 244 547 174",   # Col 2: Groove panel (Amount, Velocity, Target)
+        "654 244 564 174",  # Col 3: Humaniser panel (Timing, Vel %, Seed, Tight Beats)
+        "803 464 428 116",  # Col 4: Transport deck (Apply, Undo)
+    ]
+    tui_path.write_text(json.dumps(tui, indent=4) + "\n", encoding="utf-8")
+
     # Keep SDK uiversion at 0.1.0.0
     version_path = folder / "version.xml"
     version = ET.parse(version_path)

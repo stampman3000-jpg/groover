@@ -5,11 +5,12 @@ Groover gives MPC note clips a reusable feel. Drag the hats a little late, push 
 ## Play with a groove on the MPC
 
 1. Unzip the candidate for your device (`Groover-1.0.0-candidate-mpc-<arch>.zip`). Copy the whole `Stampman3000 - VST - Groover` folder into `VST2 Plugins` at the root of the drive. Use armv7 for the original MPC One and aarch64 for Gen 2.
-2. Open a scratch project with a drum pattern. Add Groover as an insert. Pick a **Category** (`Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`, or `Other/User`) and then a **Groove** within it (for example **Swing 58%**). Q-Links are arranged in three columns:
-   - **Q1–Q4**: Category, Groove, Amount, Velocity
-   - **Q5–Q8**: Target, Timing (Humaniser), Vel % (Humaniser), Seed
-   - **Q9–Q12**: Tight Beats, New Seed, Apply, Undo
-3. Set **Target** to **Selected** or a numbered track. **Tracks 1–8** uses all populated note clips on those tracks. **All** uses all populated note tracks. Groove works on the currently selected Main or Clip Matrix row and shows that row in the preview.
+2. Open a scratch project with a drum pattern. Add Groover as an insert. Pick a **Category** (`Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`, or `Other/User`) and then a **Groove** within it (for example **Swing 58%**). Q-Links are arranged in four spatially aligned columns:
+   - **Col 1**: Category, Groove
+   - **Col 2**: Amount, Velocity, Target
+   - **Col 3**: Timing (Humaniser), Vel % (Humaniser), Seed, Tight Beats
+   - **Col 4**: Apply, Undo
+3. Set **Target** to **Selected**, a live project track by name (for example `3: Digifex` — populated from Clip Bridge, skipping audio tracks, and verified against track reorders before writing), or **All**. When Clip Bridge is offline, Target falls back to the fixed `Track 1`–`Track 8` / `Tracks 1–8` / `All` list. Groover works on the currently selected Main or Clip Matrix row and shows that row in the preview.
 4. Set **Amount** to 100% and **Velocity** to 0% for the first listen. Tap **Apply**, read the preview line, then tap **Apply** again when prompted. The preview shows the affected track/clips, note count, and timing shift range in ticks. **Undo** asks for the same deliberate second tap.
 
 On the plugin, **Amount** sets timing and gate depth from 0–200%. **Velocity** independently sets how much of the accents to apply from 0–100%. Try Amount 0% with Velocity 100% to apply accents to the existing rhythm.
@@ -20,7 +21,9 @@ The **Humaniser** section adds repeatable Gaussian microtiming (**Timing**, show
 
 Run `make droplet` on a Mac with the Xcode Command Line Tools and Python 3.9 or later. Drag a mono or stereo PCM WAV onto `build/Groover Extract.app`, check the suggested BPM and bar count, and pick **Save Groove**. Enter **Downbeat in ms** to set the downbeat from the WAV start if the guess sounds wrong. The app puts a new `.json` in `~/Documents/MPC Grooves/`. Repeated drops get numbered filenames.
 
-Copy the JSON yourself to the `Groover` folder beside `groover.so`, for example `VST2 Plugins/Stampman3000 - VST - Groover/Groover/` (the legacy `Groove/` folder is also read as a fallback). Reopen the project or remove and reinsert Groover to rescan. Up to 32 valid user grooves appear after the presets, ordered by filename. Keep the filename when editing that groove if you want saved projects to recall it. The Mac app only writes its output to Documents.
+Copy `.json`, `.wav` (drum loops, breaks, or Recorder takes), `.mid`/`.midi` drum loops, or your own Ableton `.agr` groove files into the `Groover` folder beside `groover.so`, for example `VST2 Plugins/Stampman3000 - VST - Groover/Groover/` (the legacy `Groove/` folder is also read as a fallback). Reopen the project or remove and reinsert Groover to rescan. Up to 128 valid user grooves appear in `Other/User` (or their `"category"` if set).
+
+For `.wav` loops, Groover runs the onset/timing extractor on the background load thread using the project BPM as a hint to resolve half/double ambiguity, and caches the extracted `.json` beside the `.wav` so later loads are instant. If confidence is low, the groove still loads marked with `?` and a `Check tempo: guessed X BPM, Y bars` note; add a `<name>.bpm` text file beside the WAV (for example `92` or `92 2`) to pin the BPM and optional bar count. Unparseable files are skipped safely with a status count.
 
 For the exact playback and save/reopen checks, see [TESTING-ON-MPC.md](TESTING-ON-MPC.md).
 

@@ -11,17 +11,19 @@ VST_BUILD := vst/build
 PLUGIN_BUILD ?= $(BUILD)/plugin
 PRESETS := $(sort $(wildcard grooves/*.json))
 EDIT_SOURCES := src/bridge.cpp src/edits.cpp src/templates.cpp
-EDIT_HEADERS := src/bridge.hpp src/edits.hpp src/templates.hpp src/json_io.hpp src/groove.h third_party/nlohmann/json.hpp
+EDIT_HEADERS := src/bridge.hpp src/edits.hpp src/templates.hpp src/user_import.hpp src/json_io.hpp src/groove.h third_party/nlohmann/json.hpp
 
 ifeq ($(shell uname -s),Darwin)
 PLUGIN_LIB ?= $(PLUGIN_BUILD)/groover.dylib
 PLUGIN_LINK := -dynamiclib
+PLUGIN_LIBS := -lz -lm
 else
 PLUGIN_LIB ?= $(PLUGIN_BUILD)/groover.so
-PLUGIN_LINK := -shared -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--no-undefined -ldl
+PLUGIN_LINK := -shared -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--no-undefined
+PLUGIN_LIBS := -ldl -lz -lm
 endif
 
-PLUGIN_OBJECTS := $(patsubst src/%.cpp,$(PLUGIN_BUILD)/%.o,src/plugin.cpp $(EDIT_SOURCES)) \
+PLUGIN_OBJECTS := $(patsubst src/%.cpp,$(PLUGIN_BUILD)/%.o,src/plugin.cpp src/user_import.cpp $(EDIT_SOURCES)) \
 	$(PLUGIN_BUILD)/groove.o $(PLUGIN_BUILD)/presets.o $(PLUGIN_BUILD)/vst2_wrap.o
 PLUGIN_FLAGS := -O2 -fPIC -fvisibility=hidden -pthread $(TARGET_FLAGS)
 
@@ -107,7 +109,7 @@ $(PLUGIN_BUILD)/presets.o: $(PRESETS_C) src/groove.h | $(PLUGIN_BUILD)
 	$(CC) $(PLUGIN_FLAGS) $(CFLAGS) -std=c11 -Isrc -c $< -o $@
 
 $(PLUGIN_LIB): $(PLUGIN_OBJECTS)
-	$(CXX) $(PLUGIN_FLAGS) $(PLUGIN_LINK) $^ -lm -o $@
+	$(CXX) $(PLUGIN_FLAGS) $(PLUGIN_LINK) $^ $(PLUGIN_LIBS) -o $@
 
 plugin: $(PLUGIN_LIB)
 
