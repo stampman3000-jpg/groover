@@ -167,7 +167,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(host.fx.contents.params, len(PARAMS))
         self.assertEqual((host.fx.contents.inputs, host.fx.contents.outputs, host.fx.contents.delay), (2, 2, 0))
         chunk = host.save()
-        for key in ("apply", "undo", "hum_new_seed"):
+        for key in ("apply", "undo", "hum_new_seed", "rescan"):
             index = PARAMS[key]
             self.assertEqual(host.dispatch(26, index), 0)
             self.assertEqual(host.dispatch(0x7F01, index), 1)
@@ -216,7 +216,7 @@ class PluginTest(unittest.TestCase):
         (self.grooves / "01-invalid.json").write_text("{bad")
         self.write_groove("20-pocket.json", "User pocket")
         host = self.open()
-        self.assertIn("1 user grooves, 1 skipped", host.display("status"))
+        self.assertIn("User grooves: 1 loaded, 1 skipped", host.display("preview"))
         other_count = len(category_presets("other"))
         host.set("groove", other_count / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "User pocket")
@@ -287,16 +287,50 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(self.server.clips, before)
         host.close()
 
-        # 3. Offline bridge falls back to fixed Target list with status note
+        # 3. Offline bridge shows clear message, disables Apply/Undo, falls back to fixed Target list
         with patch.dict(os.environ, MPC_EXT_SOCK=str(self.root / "missing.sock")):
-            offline = self.open()
-            self.assertIn("Bridge offline", offline.display("preview"))
+            offline = Host(self.lib)
+            self.addCleanup(offline.close)
+            self.wait_status(offline, "Groover needs Clip Bridge 1.4+ to edit clips - see README")
             offline.set("target", 3 / TARGET_MAX)
             self.assertEqual(offline.display("target"), "Track 3")
             offline.set("target", 9 / TARGET_MAX)
             self.assertEqual(offline.display("target"), "Tracks 1–8")
             offline.set("target", 10 / TARGET_MAX)
             self.assertEqual(offline.display("target"), "All")
+            # Apply and Undo are disabled when bridge is missing
+            offline.tap("apply")
+            offline.tap("undo")
+            time.sleep(0.1)
+            self.assertEqual(offline.display("status"), "Groover needs Clip Bridge 1.4+ to edit clips - see README")
+
+    def test_drive_user_folder_readme_and_rescan_button(self):
+        drive_root = self.root / "drive"
+        vst_dir = drive_root / "VST2 Plugins" / "Stampman3000 - VST - Groover"
+        vst_dir.mkdir(parents=True)
+        drive_lib = vst_dir / PLUGIN.name
+        shutil.copy2(PLUGIN, drive_lib)
+
+        host = Host(drive_lib)
+        self.addCleanup(host.close)
+        self.wait_status(host, "Ready")
+        drive_groover = drive_root / "Groover"
+        self.assertTrue(drive_groover.is_dir())
+        self.assertTrue((drive_groover / "README.txt").is_file())
+        self.assertIn(".wav", (drive_groover / "README.txt").read_text())
+
+        # Drop a new groove + a bad file into the drive Groover/ folder and tap Rescan
+        data = json.loads((ROOT / "grooves" / "swing-62.json").read_text())
+        data["name"] = "Drive Pocket"
+        data.pop("category", None)
+        (drive_groover / "01-drive.json").write_text(json.dumps(data))
+        (drive_groover / "02-corrupt.json").write_text("{nope")
+
+        host.tap("rescan")
+        self.wait_status(host, "User grooves: 1 loaded, 1 skipped")
+        other_count = len(category_presets("other"))
+        host.set("groove", other_count / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "Drive Pocket")
 
     def test_user_wav_mid_agr_import_caching_and_bad_files(self):
         # 1. Synthetic swung 16th drum loop WAV (120 BPM, 1 bar = 2.0s at 16 kHz)
@@ -354,7 +388,7 @@ class PluginTest(unittest.TestCase):
         (self.grooves / "92-bad.agr").write_bytes(b"\x1f\x8bcorrupt gzip")
 
         host = self.open()
-        self.assertIn("3 user grooves, 3 skipped", host.display("status"))
+        self.assertIn("User grooves: 3 loaded, 3 skipped", host.display("preview"))
         # WAV extraction cached a JSON beside the WAV
         cache_json = self.grooves / "10-break.json"
         self.assertTrue(cache_json.is_file())

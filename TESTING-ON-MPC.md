@@ -1,8 +1,8 @@
-# Listen test for Groover 1.0.0
+# Listen test for Groover 1.1.0
 
 The full 47-preset library, with a one-line feel note and Groove MIDI Dataset (CC BY 4.0) credits, is in [docs/GROOVE-LIBRARY.md](docs/GROOVE-LIBRARY.md). Swing 58%, Swing 62%, and Pushed Hats are the same templates as before.
 
-1. Use `Groover-1.0.0-candidate-mpc-armv7.zip` on the original MPC One (or `Groover-1.0.0-candidate-mpc-aarch64.zip` on Gen 2). Extract it and copy `Stampman3000 - VST - Groover` into `VST2 Plugins` at the root of the drive. Refresh the plugin list or restart the MPC if Groover does not appear. Clip Bridge 1.4.0 should already be running.
+1. Use `Groover-1.1.0-candidate-mpc-armv7.zip` on the original MPC One (or `Groover-1.1.0-candidate-mpc-aarch64.zip` on Gen 2). Extract it and copy `Stampman3000 - VST - Groover` into `VST2 Plugins` at the root of the drive. Refresh the plugin list or restart the MPC if Groover does not appear. Clip Bridge 1.4.0+ should already be running (if it is not, Groover will show `Groover needs Clip Bridge 1.4+ to edit clips - see README` and disable Apply/Undo).
 2. Save a copy of a project with a straight 16th-note hat line and a kick and snare in Main. Put a bass or percussion pattern on another track. Add Groover as an insert, leave the groove alone, and play the project. Listen for a level change, clicks, or delay as you bypass the insert and switch it back on.
 3. Check the night-mode UI, categories, and Q-Link highlights:
    - Tap **Category** arrows (or turn Col 1 Q-Link 1) to cycle through `Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`, and `Other/User` — all 7 categories are populated across the 47 factory presets.
@@ -20,8 +20,10 @@ The full 47-preset library, with a one-line feel note and Groove MIDI Dataset (C
    - Now stack **Swing 62%** (Amount 100%) + Humaniser (**Timing 8t**, **Vel % 15%**, **Tight Beats ON**). Tap **Apply** twice, listen for swing + subtle human feel, then tap **Undo** twice and confirm one Undo restores the original straight notes.
 7. Try **Tracks 1–8** and **All** with populated tracks of different loop lengths, and repeat on a populated Clip Matrix row. Confirm that the preview names the active row, loop lengths stay intact, and Main notes are untouched when editing a Clip Matrix row.
 8. Test **User Grooves** directly on the MPC:
-   - Copy a 1-, 2-, or 4-bar drum break `.wav` (for example a Recorder take), a `.mid` drum loop, and an Ableton `.agr` groove you own into `Groover/` beside `groover.so`, then reopen the project.
-   - Find them under **Other/User**. Confirm the `.wav` cached a `.json` next to it (reopening a second time is instant). If a loop shows `?` and `Check tempo: guessed ...`, drop a `<name>.bpm` text file beside it (e.g. `92`) and reopen to pin the tempo.
+   - Check that Groover created a top-level `Groover/` folder on your drive (e.g. `/media/EOS_DIGITAL/Groover/`) containing `README.txt`.
+   - Copy a 1-, 2-, or 4-bar drum break `.wav` (for example a Recorder take), a `.mid` drum loop, and an Ableton `.agr` groove you own into that `Groover/` folder.
+   - Tap **RESCAN** in Groover (top right) and check the status line (`User grooves: N loaded, ... skipped`).
+   - Find them under **Other/User**. Confirm the `.wav` cached a `.json` next to it (reopening or rescanning a second time is instant). If a loop shows `?` and `Check tempo: guessed ...`, drop a `<name>.bpm` text file beside it (e.g. `92`) and tap **RESCAN** to pin the tempo.
    - Audition the extracted WAV, `.mid`, and `.agr` grooves at **Amount 100%** and verify **Undo** restores the original pattern.
 9. Tap **Apply** once, then save and reopen the project while the preview is pending. Confirm that no edit was written on load, and that Category, Groove, Target, Amount, Velocity, and Humaniser settings all recall cleanly.
 10. Note what you heard and which MPC OS version you used.

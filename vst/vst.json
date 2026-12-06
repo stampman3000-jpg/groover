@@ -2,7 +2,7 @@
   "name": "Groover",
   "vendor": "Stampman3000",
   "uid": "Grv1",
-  "version": 1000,
+  "version": 1100,
   "effect": true,
   "targets": ["armv7", "aarch64"],
   "so": "groover.so",

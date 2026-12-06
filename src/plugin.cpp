@@ -13,6 +13,7 @@ extern "C" {
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -32,6 +33,56 @@ constexpr int state_version = 3;
 constexpr auto confirm_delay = 450ms;
 constexpr auto confirm_window = 15s;
 constexpr auto default_preset = "straight-humanised";
+constexpr const char *no_bridge_msg = "Groover needs Clip Bridge 1.4+ to edit clips - see README";
+
+fs::path detect_drive_groover_dir(const fs::path &plugin_dir) {
+    if (const char *env = std::getenv("GROOVER_USER_DIR")) {
+        if (*env)
+            return fs::path(env);
+    }
+    fs::path cur = plugin_dir;
+    while (!cur.empty() && cur != cur.parent_path()) {
+        const auto name = cur.filename().string();
+        if (name == "VST2 Plugins" || name == "Synths")
+            return cur.parent_path() / "Groover";
+        cur = cur.parent_path();
+    }
+    const std::string s = plugin_dir.string();
+    if (s.rfind("/media/", 0) == 0) {
+        const size_t slash = s.find('/', 7);
+        if (slash != std::string::npos)
+            return fs::path(s.substr(0, slash)) / "Groover";
+    }
+    std::error_code ec;
+    if (fs::is_directory("/media/EOS_DIGITAL", ec))
+        return fs::path("/media/EOS_DIGITAL/Groover");
+    return {};
+}
+
+void ensure_drive_readme(const fs::path &dir) {
+    if (dir.empty())
+        return;
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ec)
+        return;
+    const fs::path readme = dir / "README.txt";
+    if (!fs::exists(readme, ec)) {
+        std::ofstream out(readme);
+        if (out) {
+            out << "Groover User Grooves\n"
+                << "====================\n\n"
+                << "Drop any of these files into this folder, then tap RESCAN in Groover\n"
+                << "(or reopen the plugin). Your grooves appear under Other/User.\n\n"
+                << "  .wav   1-, 2-, or 4-bar drum loops, breaks, or Recorder takes\n"
+                << "         (Groover caches a .json next to each .wav for fast reloads.\n"
+                << "          Add a <name>.bpm file like '92' or '92 2' to override BPM.)\n"
+                << "  .mid   Standard MIDI drum loops\n"
+                << "  .agr   Ableton groove files you own\n"
+                << "  .json  Groover JSON templates\n";
+        }
+    }
+}
 
 constexpr const char *category_names[category_count] = {
     "Swing", "Shuffle", "Jazz", "Hip Hop", "African", "Funk", "Other/User"
@@ -110,8 +161,10 @@ struct Preparation {
 class Plugin {
 public:
     explicit Plugin(const char *data_dir)
-        : directory_(fs::path(data_dir && *data_dir ? data_dir : ".") / "Groover"),
-          legacy_directory_(fs::path(data_dir && *data_dir ? data_dir : ".") / "Groove"),
+        : plugin_dir_(data_dir && *data_dir ? data_dir : "."),
+          drive_directory_(detect_drive_groover_dir(plugin_dir_)),
+          directory_(plugin_dir_ / "Groover"),
+          legacy_directory_(plugin_dir_ / "Groove"),
           thread_(&Plugin::work, this) {}
 
     ~Plugin() {
@@ -135,22 +188,27 @@ private:
     void press(Action action);
     void work();
     void status(const char *text, const char *preview = "");
-    void scan();
+    std::string scan(bool explicit_rescan);
     bool refresh_tracks(Bridge &bridge, bool initial);
     Preparation prepare(Bridge &bridge, Action action, uint32_t revision);
     void finish(Bridge &bridge, Preparation &ready);
-    Preset preset(int index) const;
-    int index_of(uint32_t id) const;
-    int preset_count() const;
-    int category_count_for(int cat) const;
-    int category_nth(int cat, int nth) const;
-    int category_pos_of(int cat, uint32_t id) const;
+    Preset preset_locked(int index) const;
+    int index_of_locked(uint32_t id) const;
+    int preset_count_locked() const;
+    int category_count_for_locked(int cat) const;
+    int category_nth_locked(int cat, int nth) const;
+    int category_pos_of_locked(int cat, uint32_t id) const;
     static int default_category();
 
+    const fs::path plugin_dir_;
+    const fs::path drive_directory_;
     const fs::path directory_;
     const fs::path legacy_directory_;
+    mutable std::mutex users_lock_;
     std::vector<UserPreset> users_;
     std::atomic<bool> library_ready_{false};
+    std::atomic<bool> rescan_requested_{false};
+    std::atomic<bool> bridge_available_{false};
     std::atomic<uint32_t> selection_{default_id};
     std::atomic<int> category_{default_category()};
     std::atomic<int> amount_{100};
@@ -193,12 +251,11 @@ int Plugin::default_category() {
     return 6;
 }
 
-int Plugin::preset_count() const {
-    return static_cast<int>(groove_preset_count) +
-           (library_ready_.load(std::memory_order_acquire) ? static_cast<int>(users_.size()) : 0);
+int Plugin::preset_count_locked() const {
+    return static_cast<int>(groove_preset_count) + static_cast<int>(users_.size());
 }
 
-Preset Plugin::preset(int index) const {
+Preset Plugin::preset_locked(int index) const {
     const int builtins = static_cast<int>(groove_preset_count);
     if (index < builtins) {
         const auto &factory = groove_presets[index];
@@ -209,30 +266,30 @@ Preset Plugin::preset(int index) const {
             &user.groove.pattern, user.warning.c_str()};
 }
 
-int Plugin::index_of(uint32_t id) const {
-    const int count = preset_count();
+int Plugin::index_of_locked(uint32_t id) const {
+    const int count = preset_count_locked();
     for (int i = 0; i < count; ++i) {
-        if (preset(i).id == id)
+        if (preset_locked(i).id == id)
             return i;
     }
     return -1;
 }
 
-int Plugin::category_count_for(int cat) const {
-    const int count = preset_count();
+int Plugin::category_count_for_locked(int cat) const {
+    const int count = preset_count_locked();
     int total = 0;
     for (int i = 0; i < count; ++i) {
-        if (preset(i).category == cat)
+        if (preset_locked(i).category == cat)
             ++total;
     }
     return total;
 }
 
-int Plugin::category_nth(int cat, int nth) const {
-    const int count = preset_count();
+int Plugin::category_nth_locked(int cat, int nth) const {
+    const int count = preset_count_locked();
     int seen = 0;
     for (int i = 0; i < count; ++i) {
-        if (preset(i).category == cat) {
+        if (preset_locked(i).category == cat) {
             if (seen == nth)
                 return i;
             ++seen;
@@ -241,11 +298,11 @@ int Plugin::category_nth(int cat, int nth) const {
     return -1;
 }
 
-int Plugin::category_pos_of(int cat, uint32_t id) const {
-    const int count = preset_count();
+int Plugin::category_pos_of_locked(int cat, uint32_t id) const {
+    const int count = preset_count_locked();
     int pos = 0;
     for (int i = 0; i < count; ++i) {
-        const auto p = preset(i);
+        const auto p = preset_locked(i);
         if (p.category == cat) {
             if (p.id == id)
                 return pos;
@@ -263,7 +320,8 @@ void Plugin::changed() {
 }
 
 void Plugin::press(Action action) {
-    if (writing_ || !library_ready_.load(std::memory_order_acquire))
+    if (writing_ || !library_ready_.load(std::memory_order_acquire) ||
+        !bridge_available_.load(std::memory_order_acquire))
         return;
 
     const uint32_t ticket = ((revision_.load() & revision_mask) << 3) | action;
@@ -296,8 +354,9 @@ void Plugin::set(const char *key, const char *value) {
                 h_timing >= 0 && h_timing <= 60 && h_vel >= 0 && h_vel <= 100 &&
                 h_seed >= 1 && h_seed <= 999 && h_tight >= 0 && h_tight <= 1) {
                 if (version == 1) {
-                    const int found = index_of(id);
-                    cat = found >= 0 ? preset(found).category : 6;
+                    std::lock_guard<std::mutex> ulock(users_lock_);
+                    const int found = index_of_locked(id);
+                    cat = found >= 0 ? preset_locked(found).category : 6;
                 }
                 selection_ = id;
                 category_ = cat;
@@ -336,6 +395,13 @@ void Plugin::set(const char *key, const char *value) {
             press(!strcmp(key, "apply") ? apply : undo);
         return;
     }
+    if (!strcmp(key, "rescan")) {
+        if (n == 1 && !writing_ && library_ready_.load(std::memory_order_acquire)) {
+            rescan_requested_.store(true, std::memory_order_release);
+            wake_.notify_one();
+        }
+        return;
+    }
     if (!strcmp(key, "hum_new_seed")) {
         if (n == 1) {
             uint32_t s = seed_rng_.load(std::memory_order_relaxed);
@@ -357,9 +423,10 @@ void Plugin::set(const char *key, const char *value) {
     if (!strcmp(key, "category")) {
         const int cat = std::clamp(n, 0, category_count - 1);
         if (category_.exchange(cat) != cat) {
-            if (category_pos_of(cat, selection_.load()) < 0) {
-                const int first = category_nth(cat, 0);
-                selection_.store(first >= 0 ? preset(first).id : 0u);
+            std::unique_lock<std::mutex> ulock(users_lock_, std::try_to_lock);
+            if (ulock && category_pos_of_locked(cat, selection_.load()) < 0) {
+                const int first = category_nth_locked(cat, 0);
+                selection_.store(first >= 0 ? preset_locked(first).id : 0u);
                 engine_changed_mask_.fetch_or(changed_groove_bit, std::memory_order_relaxed);
             }
             changed();
@@ -368,12 +435,15 @@ void Plugin::set(const char *key, const char *value) {
     }
     if (!strcmp(key, "groove")) {
         const int cat = category_.load();
-        const int total = category_count_for(cat);
-        if (total > 0) {
-            const int idx = category_nth(cat, std::clamp(n, 0, total - 1));
-            const uint32_t id = preset(idx).id;
-            if (selection_.exchange(id) != id)
-                changed();
+        std::unique_lock<std::mutex> ulock(users_lock_, std::try_to_lock);
+        if (ulock) {
+            const int total = category_count_for_locked(cat);
+            if (total > 0) {
+                const int idx = category_nth_locked(cat, std::clamp(n, 0, total - 1));
+                const uint32_t id = preset_locked(idx).id;
+                if (selection_.exchange(id) != id)
+                    changed();
+            }
         }
         return;
     }
@@ -463,15 +533,18 @@ int Plugin::get(const char *key, char *out, int size) {
         return snprintf(out, size, "%s", category_names[std::clamp(category_.load(), 0, category_count - 1)]);
     if (!strcmp(key, "groove") || !strcmp(key, "groove_display") || !strcmp(key, "groove_name_text")) {
         const int cat = category_.load();
-        const int total = category_count_for(cat);
+        std::unique_lock<std::mutex> ulock(users_lock_, std::try_to_lock);
+        if (!ulock)
+            return 0;
+        const int total = category_count_for_locked(cat);
         if (!strcmp(key, "groove")) {
-            const int pos = category_pos_of(cat, selection_.load());
+            const int pos = category_pos_of_locked(cat, selection_.load());
             return snprintf(out, size, "%d", pos < 0 ? 0 : pos);
         }
         if (total == 0)
             return snprintf(out, size, "Empty (0 grooves)");
-        const int found = index_of(selection_);
-        const char *name = found < 0 ? "Missing saved groove" : preset(found).name;
+        const int found = index_of_locked(selection_);
+        const char *name = found < 0 ? "Missing saved groove" : preset_locked(found).name;
         return snprintf(out, size, "%s", name);
     }
     if (!strcmp(key, "amount"))
@@ -525,7 +598,7 @@ int Plugin::get(const char *key, char *out, int size) {
         return snprintf(out, size, "%s", !strcmp(key, "status") ? status_ : preview_) + 1;
     }
     if (!strcmp(key, "pad") || !strcmp(key, "apply") || !strcmp(key, "undo") ||
-        !strcmp(key, "hum_new_seed"))
+        !strcmp(key, "hum_new_seed") || !strcmp(key, "rescan"))
         return snprintf(out, size, "0");
     return 0;
 }
@@ -536,37 +609,70 @@ void Plugin::status(const char *text, const char *preview) {
     snprintf(preview_, sizeof preview_, "%s", preview);
 }
 
-void Plugin::scan() {
+std::string Plugin::scan(bool explicit_rescan) {
+    ensure_drive_readme(drive_directory_);
     unsigned skipped = 0;
+    unsigned needs_tempo = 0;
     std::string first_warning;
+    std::vector<UserPreset> fresh;
     const double host_bpm = bpm_.load(std::memory_order_relaxed);
     auto scan_dir = [&](const fs::path &dir) {
-        if (stop_ || users_.size() >= user_limit)
+        if (dir.empty() || stop_ || fresh.size() >= user_limit)
             return;
-        auto found = scan_user_directory(dir, host_bpm, user_limit - users_.size());
+        auto found = scan_user_directory(dir, host_bpm, user_limit - fresh.size());
         skipped += found.skipped;
         if (first_warning.empty() && !found.warning.empty())
             first_warning = found.warning;
         for (auto &item : found.grooves) {
-            if (stop_ || users_.size() >= user_limit)
+            if (stop_ || fresh.size() >= user_limit)
                 break;
             const uint32_t id = hash_id(item.groove.file.filename().c_str(), hash_id("user:"));
-            const bool duplicate = std::any_of(users_.begin(), users_.end(),
+            const bool dup_fresh = std::any_of(fresh.begin(), fresh.end(),
                                                [&](const auto &other) { return id == other.id; });
-            if (duplicate || index_of(id) >= 0)
+            bool dup_builtin = false;
+            for (size_t i = 0; i < groove_preset_count; ++i) {
+                if (preset_id(groove_presets[i].id) == id) {
+                    dup_builtin = true;
+                    break;
+                }
+            }
+            if (dup_fresh || dup_builtin) {
                 ++skipped;
-            else
-                users_.push_back({id, std::move(item.groove), std::move(item.warning)});
+            } else {
+                if (item.warning.rfind("Check tempo", 0) == 0)
+                    ++needs_tempo;
+                fresh.push_back({id, std::move(item.groove), std::move(item.warning)});
+            }
         }
     };
+    scan_dir(drive_directory_);
     scan_dir(directory_);
     scan_dir(legacy_directory_);
-    char text[96];
-    if (users_.empty() && !skipped)
-        snprintf(text, sizeof text, "Ready");
-    else
-        snprintf(text, sizeof text, "Ready. %zu user grooves, %u skipped", users_.size(), skipped);
-    status(text, first_warning.c_str());
+
+    const size_t loaded = fresh.size();
+    {
+        std::lock_guard<std::mutex> ulock(users_lock_);
+        users_.swap(fresh);
+    }
+
+    char summary[112] = "";
+    if (loaded > 0 || skipped > 0 || explicit_rescan) {
+        if (needs_tempo > 0) {
+            snprintf(summary, sizeof summary, "User grooves: %zu loaded, %u needs tempo check, %u skipped",
+                     loaded, needs_tempo, skipped);
+        } else {
+            snprintf(summary, sizeof summary, "User grooves: %zu loaded, %u skipped",
+                     loaded, skipped);
+        }
+    }
+    if (explicit_rescan) {
+        engine_changed_mask_.fetch_or(changed_groove_bit, std::memory_order_relaxed);
+        if (!bridge_available_.load(std::memory_order_acquire))
+            status(no_bridge_msg, summary);
+        else
+            status(summary, first_warning.c_str());
+    }
+    return summary[0] ? std::string(summary) : first_warning;
 }
 
 bool Plugin::refresh_tracks(Bridge &bridge, bool initial) {
@@ -575,8 +681,10 @@ bool Plugin::refresh_tracks(Bridge &bridge, bool initial) {
         const auto project = bridge.hello();
         {
             std::lock_guard<std::mutex> lock(tracks_lock_);
-            if (!initial && tracks_live_ && project.epoch == tracks_epoch_ && project.revision == tracks_rev_)
+            if (!initial && tracks_live_ && project.epoch == tracks_epoch_ && project.revision == tracks_rev_) {
+                bridge_available_.store(true, std::memory_order_release);
                 return true;
+            }
         }
         const auto raw_tracks = bridge.tracks();
         std::vector<LiveTrack> playable;
@@ -598,8 +706,10 @@ bool Plugin::refresh_tracks(Bridge &bridge, bool initial) {
                 target_.store(0);
             engine_changed_mask_.fetch_or(changed_target_bit, std::memory_order_relaxed);
         }
+        bridge_available_.store(true, std::memory_order_release);
         return true;
     } catch (const std::exception &) {
+        bridge_available_.store(false, std::memory_order_release);
         std::lock_guard<std::mutex> lock(tracks_lock_);
         const bool was_live = tracks_live_;
         tracks_live_ = false;
@@ -619,12 +729,21 @@ Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
     next.project = bridge.hello();
     if (action == apply) {
         const auto &project = next.project;
-        const int groove = index_of(selection_);
+        GrooveTemplate pattern_copy{};
+        bool have_groove = false;
+        {
+            std::lock_guard<std::mutex> ulock(users_lock_);
+            const int groove = index_of_locked(selection_);
+            if (groove >= 0) {
+                pattern_copy = *preset_locked(groove).pattern;
+                have_groove = true;
+            }
+        }
         const int amount = amount_.load();
         const int velocity = velocity_.load();
         const int h_timing = hum_timing_.load();
         const int h_vel = hum_velocity_.load();
-        if (groove < 0 && (amount > 0 || velocity > 0))
+        if (!have_groove && (amount > 0 || velocity > 0))
             throw std::runtime_error("Pick a groove. The saved file is missing.");
         if (project.selected_row < 0 || project.selected_row >= project.rows)
             throw std::runtime_error("Select Main or a Clip Matrix slot.");
@@ -687,14 +806,15 @@ Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
             }
         }
 
-        GrooveTemplate neutral{};
-        neutral.bars = 1;
-        neutral.resolution = 16;
-        for (unsigned i = 0; i < 16; ++i) {
-            neutral.slots[i].velocity_pct = 100;
-            neutral.slots[i].length_pct = 100;
+        if (!have_groove) {
+            pattern_copy.bars = 1;
+            pattern_copy.resolution = 16;
+            for (unsigned i = 0; i < 16; ++i) {
+                pattern_copy.slots[i].velocity_pct = 100;
+                pattern_copy.slots[i].length_pct = 100;
+            }
         }
-        const GrooveTemplate *pattern = groove >= 0 ? preset(groove).pattern : &neutral;
+        const GrooveTemplate *pattern = &pattern_copy;
 
         size_t hit_count = 0;
         int earliest = 0, latest = 0;
@@ -752,28 +872,38 @@ void Plugin::work() {
     sched_param schedule{};
     pthread_setschedparam(pthread_self(), SCHED_OTHER, &schedule);
     Bridge bridge;
+    std::string scan_summary;
     try {
-        scan();
+        scan_summary = scan(false);
     } catch (const std::exception &) {
         status("Could not read Groover folder");
     }
-    if (!refresh_tracks(bridge, true)) {
-        std::lock_guard<std::mutex> lock(status_lock_);
-        if (strncmp(status_, "Ready", 5) == 0 && !preview_[0])
-            snprintf(preview_, sizeof preview_, "Clip Bridge offline - fixed targets");
+    const bool bridge_ok = refresh_tracks(bridge, true);
+    if (!bridge_ok) {
+        status(no_bridge_msg, scan_summary.c_str());
+    } else {
+        status("Ready", scan_summary.c_str());
     }
     library_ready_.store(true, std::memory_order_release);
     Preparation staged;
     auto last_poll = Clock::now();
     uint32_t last_shown_selection = selection_.load();
+    bool was_bridge_ok = bridge_ok;
     while (!stop_) {
         try {
             const uint32_t revision = revision_.load() & revision_mask;
             const auto now = Clock::now();
+            if (rescan_requested_.exchange(false, std::memory_order_acq_rel)) {
+                staged = {};
+                can_confirm_ = 0;
+                mailbox_ = 0;
+                status("Rescanning user grooves");
+                scan(true);
+            }
             if (staged.action != none && (staged.revision != revision || now >= staged.expires)) {
                 staged = {};
                 can_confirm_ = 0;
-                status("Ready");
+                status(bridge_available_.load() ? "Ready" : no_bridge_msg);
             }
             if (staged.action != none && now >= staged.earliest) {
                 const uint32_t ticket = (staged.revision << 3) | staged.action;
@@ -785,14 +915,25 @@ void Plugin::work() {
             const uint32_t cur_sel = selection_.load();
             if (staged.action == none && !writing_ && cur_sel != last_shown_selection) {
                 last_shown_selection = cur_sel;
-                const int idx = index_of(cur_sel);
-                if (idx >= 0 && preset(idx).warning && preset(idx).warning[0])
-                    status("Ready", preset(idx).warning);
+                std::string warn;
+                {
+                    std::lock_guard<std::mutex> ulock(users_lock_);
+                    const int idx = index_of_locked(cur_sel);
+                    if (idx >= 0 && preset_locked(idx).warning && preset_locked(idx).warning[0])
+                        warn = preset_locked(idx).warning;
+                }
+                if (!warn.empty())
+                    status(bridge_available_.load() ? "Ready" : no_bridge_msg, warn.c_str());
             }
 
             if (staged.action == none && !writing_ && mailbox_.load() == 0 && (now - last_poll) >= 500ms) {
                 last_poll = now;
-                refresh_tracks(bridge, false);
+                const bool now_ok = refresh_tracks(bridge, false);
+                if (was_bridge_ok && !now_ok)
+                    status(no_bridge_msg);
+                else if (!was_bridge_ok && now_ok)
+                    status("Ready");
+                was_bridge_ok = now_ok;
             }
 
             const uint32_t event = mailbox_.exchange(0);
@@ -823,7 +964,8 @@ void Plugin::work() {
             }
         }
         std::unique_lock<std::mutex> wait(wake_lock_);
-        wake_.wait_for(wait, staged.action == none ? 100ms : 20ms, [&] { return stop_ || mailbox_ != 0; });
+        wake_.wait_for(wait, staged.action == none ? 100ms : 20ms,
+                       [&] { return stop_ || mailbox_ != 0 || rescan_requested_.load(); });
     }
 }
 

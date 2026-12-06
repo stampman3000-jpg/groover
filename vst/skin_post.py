@@ -122,7 +122,8 @@ def faceplate():
     draw_oled_well(p, (47, 108, 415, 172))
 
     p.label("GROOVE TEMPLATE", 435, 92, 15, DIM_INK, track=2.0, weight="SemiBold")
-    draw_oled_well(p, (435, 108, 1233, 172))
+    draw_oled_well(p, (435, 108, 1095, 172))
+    p.label("LIBRARY", 1171, 92, 15, DIM_INK, track=2.0, align="center", weight="SemiBold")
 
     # Groove Panel (left) — interior exact PANEL (#181c22) so encoder frames blend seamlessly
     for rect, title, sub in (
@@ -345,11 +346,12 @@ def finish_skin(folder):
         if data.get("onImage") and data["onImage"] != data["offImage"]:
             hardware_arrow((w, h), direction, True).save(skin / data["onImage"])
 
-    # 5. Backlit hardware buttons (APPLY, UNDO, NEW SEED)
+    # 5. Backlit hardware buttons (APPLY, UNDO, NEW SEED, RESCAN)
     button_styles = {
         "apply": ("APPLY", CYAN_DIM, CYAN, 24, PANEL),
         "undo": ("UNDO", "#4a5462", "#d8e2ec", 24, PANEL),
         "hum_new_seed": ("NEW SEED", CYAN_DIM, CYAN, 15, PANEL),
+        "rescan": ("RESCAN", CYAN_DIM, CYAN, 16, DECK),
     }
     for key, (label_text, led_off, led_on, tsize, bg_col) in button_styles.items():
         found = controls(key)

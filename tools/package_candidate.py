@@ -12,8 +12,8 @@ VST = ROOT / "vst"
 cfg = json.loads((VST / "vst.json").read_text())
 folder = f"{cfg['vendor']} - VST - {cfg['name']}"
 uid = int.from_bytes(cfg["uid"].encode(), "big")
-version = "1.0.0"
-assert cfg["version"] == 1000
+version = "1.1.0"
+assert cfg["version"] == 1100
 
 for arch, file_key, machine, elf_class, list_name in (
     ("armv7", "file32", 40, 1, "pluginList-arm.xml"),

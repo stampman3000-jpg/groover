@@ -1,6 +1,6 @@
 # Groover
 
-Groover 1.0.0 applies repeating microtiming and velocity templates (plus Gaussian humanisation) to MPC note clips through the public MPC Clip Bridge. The native C engine is shared by the Mac/MPC CLI and the MPC insert.
+Groover 1.1.0 applies repeating microtiming and velocity templates (plus Gaussian humanisation) to MPC note clips through the public MPC Clip Bridge. The native C engine is shared by the Mac/MPC CLI and the MPC insert.
 
 ## Map
 

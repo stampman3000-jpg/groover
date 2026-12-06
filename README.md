@@ -1,12 +1,16 @@
-# Groover 1.0.0 candidate
+# Groover 1.1.0 candidate
 
-Groover gives MPC note clips a reusable feel. Drag the hats a little late, push a backbeat, or borrow the timing and accents from a drum loop. Pick a preset or load your own groove in the MPC insert, then audition the edit and undo it with two taps. Groover works with MPC Clip Bridge 1.4.0 on a rooted MPC. The first listen test targets a Gen 1 MPC One on MPC OS 3.10.1.12.
+Groover gives MPC note clips a reusable feel. Drag the hats a little late, push a backbeat, or borrow the timing and accents from a drum loop. Pick a preset or load your own groove in the MPC insert, then audition the edit and undo it with two taps. Groover works with MPC Clip Bridge 1.4.0+ on a rooted MPC. The first listen test targets a Gen 1 MPC One on MPC OS 3.10.1.12.
+
+## Install Clip Bridge first
+
+Groover edits note clips through **MPC Clip Bridge 1.4.0+** (`/run/mpc-ext.sock`). Install and enable Clip Bridge on your rooted MPC before using Groover. If Clip Bridge is not running, Groover loads normally for browsing templates, shows `Groover needs Clip Bridge 1.4+ to edit clips - see README`, and disables **Apply** and **Undo** until the bridge is available.
 
 ## Play with a groove on the MPC
 
-1. Unzip the candidate for your device (`Groover-1.0.0-candidate-mpc-<arch>.zip`). Copy the whole `Stampman3000 - VST - Groover` folder into `VST2 Plugins` at the root of the drive. Use armv7 for the original MPC One and aarch64 for Gen 2.
+1. Unzip the candidate for your device (`Groover-1.1.0-candidate-mpc-<arch>.zip`). Copy the whole `Stampman3000 - VST - Groover` folder into `VST2 Plugins` at the root of the drive. Use armv7 for the original MPC One and aarch64 for Gen 2.
 2. Open a scratch project with a drum pattern. Add Groover as an insert. Pick a **Category** (`Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`, or `Other/User`) and then a **Groove** within it (for example **Swing 58%**). Q-Links are arranged in four spatially aligned columns:
-   - **Col 1**: Category, Groove
+   - **Col 1**: Category, Groove, Rescan
    - **Col 2**: Amount, Velocity, Target
    - **Col 3**: Timing (Humaniser), Vel % (Humaniser), Seed, Tight Beats
    - **Col 4**: Apply, Undo
@@ -21,7 +25,7 @@ The **Humaniser** section adds repeatable Gaussian microtiming (**Timing**, show
 
 Run `make droplet` on a Mac with the Xcode Command Line Tools and Python 3.9 or later. Drag a mono or stereo PCM WAV onto `build/Groover Extract.app`, check the suggested BPM and bar count, and pick **Save Groove**. Enter **Downbeat in ms** to set the downbeat from the WAV start if the guess sounds wrong. The app puts a new `.json` in `~/Documents/MPC Grooves/`. Repeated drops get numbered filenames.
 
-Copy `.json`, `.wav` (drum loops, breaks, or Recorder takes), `.mid`/`.midi` drum loops, or your own Ableton `.agr` groove files into the `Groover` folder beside `groover.so`, for example `VST2 Plugins/Stampman3000 - VST - Groover/Groover/` (the legacy `Groove/` folder is also read as a fallback). Reopen the project or remove and reinsert Groover to rescan. Up to 128 valid user grooves appear in `Other/User` (or their `"category"` if set).
+On first load, Groover creates a top-level `Groover/` folder at the root of your drive (for example `/media/EOS_DIGITAL/Groover/`, visible in the MPC file browser and from a computer) with a short `README.txt`. Copy `.json`, `.wav` (drum loops, breaks, or Recorder takes), `.mid`/`.midi` drum loops, or your own Ableton `.agr` groove files into that `Groover/` folder (the in-plugin `Groover/` and legacy `Groove/` folders beside `groover.so` are also scanned as fallbacks). Tap **RESCAN** in Groover (or reopen the plugin) to load new files; the status line reports `User grooves: N loaded, M needs tempo check, K skipped`. Up to 128 valid user grooves appear in `Other/User` (or their `"category"` if set).
 
 For `.wav` loops, Groover runs the onset/timing extractor on the background load thread using the project BPM as a hint to resolve half/double ambiguity, and caches the extracted `.json` beside the `.wav` so later loads are instant. If confidence is low, the groove still loads marked with `?` and a `Check tempo: guessed X BPM, Y bars` note; add a `<name>.bpm` text file beside the WAV (for example `92` or `92 2`) to pin the BPM and optional bar count. Unparseable files are skipped safely with a status count.
 
