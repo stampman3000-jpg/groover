@@ -72,6 +72,8 @@ endif
 test: all $(BUILD)/test_engine $(TEST_BRIDGE) plugin-test
 	$(BUILD)/test_engine
 	$(PYTHON) tests/test_extract.py $(BUILD)/groove-extract $(BUILD)
+	$(PYTHON) tests/test_library.py
+	$(PYTHON) tests/test_gmd.py
 ifeq ($(TEST_BRIDGE),)
 	$(PYTHON) tests/test_cli.py $(BUILD)/groove
 endif

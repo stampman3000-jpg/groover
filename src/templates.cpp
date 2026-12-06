@@ -40,12 +40,50 @@ int64_t json_int(const Json &object, const char *key, int64_t low, int64_t high)
     return json_int(object.at(key), low, high, key);
 }
 
+static std::string canonical_category(std::string text) {
+    for (char &ch : text) {
+        if (ch >= 'A' && ch <= 'Z')
+            ch = static_cast<char>(ch - 'A' + 'a');
+        else if (ch == ' ' || ch == '_')
+            ch = '-';
+    }
+    if (text.empty() || text == "other" || text == "other/user")
+        return "other";
+    if (text == "hip-hop")
+        return "hiphop";
+    if (text == "swing" || text == "shuffle" || text == "jazz" || text == "hiphop" ||
+        text == "african" || text == "funk")
+        return text;
+    return {};
+}
+
+static std::string optional_text(const Json &data, const char *key, const fs::path &file) {
+    if (!data.contains(key) || data[key].is_null())
+        return {};
+    if (!data[key].is_string())
+        error(std::string("invalid groove ") + key + " in " + file.string());
+    const auto text = data[key].get<std::string>();
+    if (text.size() > 400 || text.find_first_of("\r\n\t") != std::string::npos)
+        error(std::string("invalid groove ") + key + " in " + file.string());
+    return text;
+}
+
 UserGroove read_groove(const fs::path &file) {
     const Json data = read_json(file, 256 * 1024);
     json_int(data, "version", 1, 1);
     const auto name = data.at("name").get<std::string>();
     if (name.empty() || name.find_first_of("\r\n\t") != std::string::npos)
         error("invalid groove name in " + file.string());
+    std::string category = "other";
+    if (data.contains("category") && !data["category"].is_null()) {
+        if (!data["category"].is_string())
+            error("invalid groove category in " + file.string());
+        category = canonical_category(data["category"].get<std::string>());
+        if (category.empty())
+            error("invalid groove category in " + file.string());
+    }
+    const auto source = optional_text(data, "source", file);
+    const auto credit = optional_text(data, "credit", file);
     GrooveTemplate result{};
     result.bars = static_cast<unsigned>(json_int(data, "bars", 1, 4));
     result.resolution = static_cast<unsigned>(json_int(data, "resolution", 8, 32));
@@ -63,7 +101,7 @@ UserGroove read_groove(const fs::path &file) {
                 json_int(slot, "length_pct", 0, GROOVE_MAX_FACTOR) : 100)
         };
     }
-    return {file, name, result};
+    return {file, name, category, result, source, credit};
 }
 
 std::vector<fs::path> groove_files(const fs::path &directory) {

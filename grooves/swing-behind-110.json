@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Swing Behind 110",
+  "category": "swing",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer10 playing jazz/swing at 110 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer10/session1/9. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 12, "velocity_pct": 70},
+    {"offset_ticks": 32, "velocity_pct": 50},
+    {"offset_ticks": 28, "velocity_pct": 101},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 36, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 36, "velocity_pct": 101},
+    {"offset_ticks": 94, "velocity_pct": 84},
+    {"offset_ticks": 30, "velocity_pct": 78},
+    {"offset_ticks": 60, "velocity_pct": 50},
+    {"offset_ticks": 34, "velocity_pct": 97},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 38, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 38, "velocity_pct": 102},
+    {"offset_ticks": 68, "velocity_pct": 59}
+  ]
+}

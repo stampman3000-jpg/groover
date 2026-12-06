@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Samba Ahead",
+  "category": "african",
+  "source": "Research",
+  "credit": "Early 3rd and 4th 16ths from Naveda, Gouyon, Guedes, and Leman, Journal of New Music Research 2011. The average of their low, mid, and high spectrum means is about 0.030 and 0.024 of a beat ahead, which is 28 and 23 ticks. Gouyon 2007 reported the same early pair. Timing only: accents stay at 100, and the downbeat stays put.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -28, "velocity_pct": 100},
+    {"offset_ticks": -23, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -28, "velocity_pct": 100},
+    {"offset_ticks": -23, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -28, "velocity_pct": 100},
+    {"offset_ticks": -23, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -28, "velocity_pct": 100},
+    {"offset_ticks": -23, "velocity_pct": 100}
+  ]
+}

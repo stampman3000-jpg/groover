@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Garage 2-Step",
+  "category": "shuffle",
+  "source": "Research",
+  "credit": "Hand-set UK garage 2-step. Off-16ths use the same 58% swing as Swing 58% (38 ticks). Snares on beats 2 and 4 are 28 ticks early, about 14 ms at 130 BPM. A production sketch, not a transcription and not from the Groove MIDI Dataset.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 108},
+    {"offset_ticks": 38, "velocity_pct": 86},
+    {"offset_ticks": 0, "velocity_pct": 96},
+    {"offset_ticks": 38, "velocity_pct": 84},
+    {"offset_ticks": -28, "velocity_pct": 112},
+    {"offset_ticks": 38, "velocity_pct": 86},
+    {"offset_ticks": 0, "velocity_pct": 98},
+    {"offset_ticks": 38, "velocity_pct": 84},
+    {"offset_ticks": 0, "velocity_pct": 104},
+    {"offset_ticks": 38, "velocity_pct": 86},
+    {"offset_ticks": 0, "velocity_pct": 96},
+    {"offset_ticks": 38, "velocity_pct": 84},
+    {"offset_ticks": -28, "velocity_pct": 114},
+    {"offset_ticks": 38, "velocity_pct": 86},
+    {"offset_ticks": 0, "velocity_pct": 98},
+    {"offset_ticks": 38, "velocity_pct": 84}
+  ]
+}

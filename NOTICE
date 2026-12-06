@@ -1,0 +1,32 @@
+Groove MIDI Dataset
+
+The factory grooves whose source is "Groove MIDI Dataset" are timing and
+velocity templates summarised from individual performances in that dataset.
+They are not the original MIDI files. The dataset itself is not included in
+this repository.
+
+The Groove MIDI Dataset is made available by Google LLC under the Creative
+Commons Attribution 4.0 International licence (CC BY 4.0):
+
+https://magenta.tensorflow.org/datasets/groove
+https://creativecommons.org/licenses/by/4.0/
+
+The MIDI-only archive used to build these templates is
+groove-v1.0.0-midionly.zip, SHA-256
+651cbc524ffb891be1a3e46d89dc82a1cecb09a57c748c7b45b844c4841dcc1e
+
+If you use those grooves, credit the Groove MIDI Dataset to Google LLC and
+cite:
+
+Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck, and David Bamman.
+"Learning to Groove with Inverse Sequence Transformations."
+International Conference on Machine Learning (ICML), 2019.
+
+The dataset authors thank Dillon Vado, Jonathan Fishman, Michaelle Goerlitz,
+Nick Woodbury, and Randy Schwartz as the primary drummers, with additional
+drumming by Jon Gillick, Mikey Steczo, Sam Berman, and Sam Hancock.
+Performances are stored under anonymous drummer ids. This project does not
+map those ids onto the names above.
+
+The other factory grooves are original to this project. Their credits are in
+docs/GROOVE-LIBRARY.md and in each groove file.

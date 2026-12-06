@@ -1,7 +1,7 @@
 {
   "params": [
     {"key":"pad","name":"Pad","legacy":true,"automatable":false},
-    {"key":"groove","name":"Groove","min":0,"max":42,"default":6,"display":"int","dynamic_display":true,"nudge_pct":4,"automatable":false},
+    {"key":"groove","name":"Groove","min":0,"max":99,"default":6,"display":"int","dynamic_display":true,"nudge_pct":4,"automatable":false},
     {"key":"amount","name":"Amount","min":0,"max":200,"default":100,"unit":"%","display":"int","automatable":false},
     {"key":"target","name":"Target","options":["Selected","Track 1","Track 2","Track 3","Track 4","Track 5","Track 6","Track 7","Track 8","Tracks 1–8","All"],"default":0,"automatable":false},
     {"key":"velocity","name":"Velocity","min":0,"max":100,"default":100,"unit":"%","display":"int","automatable":false},

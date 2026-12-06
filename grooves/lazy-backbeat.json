@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Lazy Backbeat",
+  "category": "funk",
+  "source": "Groove 1.0",
+  "credit": "Factory preset from Groove 1.0. Beats 2 and 4 are about 35 ticks late. The rest of the bar stays nearly straight.",
   "bars": 1,
   "resolution": 16,
   "slots": [

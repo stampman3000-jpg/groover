@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Jembe SML",
+  "category": "african",
+  "source": "Research",
+  "credit": "Short-medium-long timing from Polak, Music Theory Online 16.4 (2010): the manjanin lead-jembe mean 27:33:40. Strokes fall at 0%, 27%, and 60% of the beat, which is 0, +19, and +96 ticks on the first three 16ths. The fourth 16th stays neutral. The louder first stroke is shading; the published result used here is the timing ratio.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 112},
+    {"offset_ticks": 19, "velocity_pct": 98},
+    {"offset_ticks": 96, "velocity_pct": 96},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 112},
+    {"offset_ticks": 19, "velocity_pct": 98},
+    {"offset_ticks": 96, "velocity_pct": 96},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 112},
+    {"offset_ticks": 19, "velocity_pct": 98},
+    {"offset_ticks": 96, "velocity_pct": 96},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 112},
+    {"offset_ticks": 19, "velocity_pct": 98},
+    {"offset_ticks": 96, "velocity_pct": 96},
+    {"offset_ticks": 0, "velocity_pct": 100}
+  ]
+}

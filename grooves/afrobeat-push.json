@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Afrobeat Push",
+  "category": "african",
+  "source": "Research",
+  "credit": "Hand-set afrobeat hat push. Off-16ths sit 16 to 24 ticks early, beats 2 and 4 sit 16 ticks early, and beat 1 stays on the grid. A sketch of a forward hat, not a measured corpus and not a transcription. The Groove MIDI Dataset afrobeat takes are separate presets.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 0, "velocity_pct": 112},
+    {"offset_ticks": -22, "velocity_pct": 88},
+    {"offset_ticks": -16, "velocity_pct": 98},
+    {"offset_ticks": -24, "velocity_pct": 86},
+    {"offset_ticks": -16, "velocity_pct": 108},
+    {"offset_ticks": -22, "velocity_pct": 88},
+    {"offset_ticks": -16, "velocity_pct": 98},
+    {"offset_ticks": -24, "velocity_pct": 86},
+    {"offset_ticks": 0, "velocity_pct": 106},
+    {"offset_ticks": -22, "velocity_pct": 88},
+    {"offset_ticks": -16, "velocity_pct": 98},
+    {"offset_ticks": -24, "velocity_pct": 86},
+    {"offset_ticks": -16, "velocity_pct": 110},
+    {"offset_ticks": -22, "velocity_pct": 88},
+    {"offset_ticks": -16, "velocity_pct": 98},
+    {"offset_ticks": -24, "velocity_pct": 84}
+  ]
+}

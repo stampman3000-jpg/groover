@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Swing Ride 120",
+  "category": "swing",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer9 playing rock at 120 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer9/session1/20. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -58, "velocity_pct": 122},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 96, "velocity_pct": 101},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -58, "velocity_pct": 142},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 100, "velocity_pct": 116},
+    {"offset_ticks": -92, "velocity_pct": 97},
+    {"offset_ticks": -44, "velocity_pct": 115},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 86, "velocity_pct": 134},
+    {"offset_ticks": -86, "velocity_pct": 112},
+    {"offset_ticks": -52, "velocity_pct": 138},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 78, "velocity_pct": 133},
+    {"offset_ticks": -78, "velocity_pct": 103}
+  ]
+}

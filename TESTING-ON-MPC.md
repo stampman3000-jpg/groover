@@ -1,5 +1,7 @@
 # Listen test for Groove 1.0.0
 
+The full preset list, with a one-line feel note and the credit for each groove, is in [docs/GROOVE-LIBRARY.md](docs/GROOVE-LIBRARY.md). Swing 58%, Swing 62%, and Pushed Hats are the same templates as before.
+
 1. Use the armv7 candidate ZIP on the original MPC One. Extract it and copy `Stampman3000 - VST - Groove` into `VST2 Plugins` at the root of the drive. Refresh the plugin list or restart the MPC if Groove does not appear. Clip Bridge 1.4.0 should already be running.
 2. Save a copy of a project with a straight 16th-note hat line and a kick and snare in Main. Put a bass or percussion pattern on another track. Add Groove as an insert, leave the groove alone, and play the project. Listen for a level change, clicks or delay as you bypass the insert and switch it back on.
 3. Select the drum track or pick its number in **Target**. Choose **Swing 58%**, **Amount 100%**, and **Velocity 0%**. Tap **Apply** once. Check that the preview names the right row and the notes stay put. Wait for “Tap Apply again to write”, then tap it again. There should be a small, audible lag on alternate hats. A straight offbeat sixteenth should move about 38 ticks late. The kick and the bass on the other track should keep their place. Check that the hats keep their original velocities.

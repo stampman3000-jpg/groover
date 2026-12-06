@@ -108,7 +108,9 @@ Grooves repeat every 1, 2 or 4 bars at 8, 16 or 32 slots per bar. The `slots` ar
 }
 ```
 
-Save templates in `GROOVE_DIR`, `$XDG_DATA_HOME/mpc-groove/grooves` or `~/.local/share/mpc-groove/grooves` to list and load them by filename stem. An explicit file path can load any template. The JSON files in [`grooves/`](grooves/) are the source for the 11 compiled presets.
+Save templates in `GROOVE_DIR`, `$XDG_DATA_HOME/mpc-groove/grooves` or `~/.local/share/mpc-groove/grooves` to list and load them by filename stem. An explicit file path can load any template. The JSON files in [`grooves/`](grooves/) are the source for the compiled presets. A groove may include `category`, `source`, and `credit`. Without `category`, it loads as `other`. The words are `swing`, `shuffle`, `jazz`, `hiphop`, `african`, `funk`, and `other`.
+
+The factory list is grouped in that order. It keeps the original 11 presets, adds 32 templates summarised from the [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) (Google LLC, CC BY 4.0), and adds a few research sketches. The dataset is not in this repository. Names, feel notes, and credits are in [docs/GROOVE-LIBRARY.md](docs/GROOVE-LIBRARY.md). The groove knob runs from 0 to 99 so the factory list and up to 32 user grooves still fit.
 
 ## Tests and licence
 

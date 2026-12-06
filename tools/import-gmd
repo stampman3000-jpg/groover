@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""Extract Groove templates from the Magenta Groove MIDI Dataset.
+
+The dataset is CC BY 4.0, from Google LLC. Download the MIDI-only zip into a
+gitignored folder (this repo ignores data/) and point the tool at the
+unpacked directory that contains info.csv. The tool never writes the dataset
+back into git. It prints one JSON object of candidate templates.
+
+Per step, timing is the weighted median offset across bars and velocity is
+the weighted mean, with MIDI velocity as the hit strength. Takes with a
+moving tempo, or with a pocket that will not sit still, are left out.
+"""
+
+import csv
+import json
+import statistics
+import sys
+from pathlib import Path
+
+
+PPQ = 960
+TICKS_PER_BAR = 4 * PPQ
+# The foot chick is a timekeeper more than the hand's feel. Keep it, quietly.
+PEDAL_WEIGHT = 0.35
+# A slot this far from its grid point belongs to the neighbouring step.
+# 16ths: 119 ticks. Straight 8ths: 239 ticks.
+MAD_LIMIT = 36
+WORST_MAD = 64
+MIN_CYCLES = 4
+MIN_OCCUPIED = 4
+
+
+def read_vlq(data, index):
+    value = 0
+    while True:
+        byte = data[index]
+        index += 1
+        value = (value << 7) | (byte & 0x7F)
+        if byte < 0x80:
+            return value, index
+        if value > 0x0FFFFFFF:
+            raise ValueError("variable-length quantity is too large")
+
+
+def parse_midi(data):
+    """Return (ppq, tempo events as (tick, bpm), note-ons as (tick, pitch, velocity))."""
+    if data[0:4] != b"MThd" or int.from_bytes(data[4:8], "big") != 6:
+        raise ValueError("not a standard MIDI header")
+    fmt = int.from_bytes(data[8:10], "big")
+    tracks = int.from_bytes(data[10:12], "big")
+    division = int.from_bytes(data[12:14], "big")
+    if fmt not in (0, 1) or division <= 0 or division >= 0x8000:
+        raise ValueError("unsupported MIDI timing")
+    index = 14
+    tempos, notes = [], []
+    for _ in range(tracks):
+        if data[index:index + 4] != b"MTrk":
+            raise ValueError("missing MIDI track")
+        length = int.from_bytes(data[index + 4:index + 8], "big")
+        index += 8
+        end = index + length
+        tick = 0
+        status = 0
+        while index < end:
+            delta, index = read_vlq(data, index)
+            tick += delta
+            if data[index] >= 0x80:
+                status = data[index]
+                index += 1
+            if status == 0xFF:
+                kind = data[index]
+                size, index = read_vlq(data, index + 1)
+                payload = data[index:index + size]
+                index += size
+                if kind == 0x51 and len(payload) == 3:
+                    us = int.from_bytes(payload, "big")
+                    if us <= 0:
+                        raise ValueError("tempo is zero")
+                    tempos.append((tick, 60_000_000 / us))
+                continue
+            if status in (0xF0, 0xF7):
+                size, index = read_vlq(data, index)
+                index += size
+                status = 0
+                continue
+            kind = status & 0xF0
+            if kind in (0xC0, 0xD0):
+                index += 1
+                continue
+            if kind < 0x80:
+                raise ValueError("bad MIDI status")
+            data1 = data[index]
+            data2 = data[index + 1]
+            index += 2
+            if kind == 0x90 and data2 > 0:
+                notes.append((tick, data1, data2))
+        index = end
+    return division, tempos, notes
+
+
+def weighted_median(pairs):
+    """Median of values weighted by strength. An exact halfway split averages the two sides."""
+    pairs = sorted((float(value), float(weight)) for value, weight in pairs if weight > 0)
+    total = sum(weight for _, weight in pairs)
+    if not pairs or total <= 0:
+        return 0.0
+    half = total / 2
+    acc = 0.0
+    for i, (value, weight) in enumerate(pairs):
+        acc += weight
+        if acc >= half:
+            if abs(acc - half) <= 1e-6 and i + 1 < len(pairs):
+                return (value + pairs[i + 1][0]) / 2
+            return value
+    return pairs[-1][0]
+
+
+def weighted_mean(pairs):
+    total = sum(weight for _, weight in pairs)
+    if total <= 0:
+        return 0.0
+    return sum(value * weight for value, weight in pairs) / total
+
+
+def role_weight(pitch):
+    if pitch == 44:
+        return PEDAL_WEIGHT
+    return 1.0
+
+
+def scale_hits(notes, division):
+    if division != 480 and division != 960:
+        raise ValueError(f"unexpected PPQ {division}")
+    scale = PPQ // division
+    return [(tick * scale, pitch, velocity) for tick, pitch, velocity in notes]
+
+
+def tempo_problem(tempos, claimed_bpm):
+    if not tempos:
+        return "no tempo"
+    bpms = [bpm for _, bpm in tempos]
+    reference = statistics.median(bpms)
+    if claimed_bpm and abs(reference - claimed_bpm) / claimed_bpm > 0.01:
+        return "tempo does not match the dataset"
+    for bpm in bpms:
+        if abs(bpm - reference) / reference > 0.01:
+            return "tempo drifts"
+    return None
+
+
+def nearest_error(hits, points):
+    pairs = []
+    for tick, _pitch, velocity, weight in hits:
+        phase = tick % PPQ
+        distance = min(min(abs(phase - point), PPQ - abs(phase - point)) for point in points)
+        pairs.append((distance, velocity * weight))
+    return weighted_mean(pairs) if pairs else 999.0
+
+
+def choose_resolution(hits):
+    """16ths, unless the notes clearly sit on an eighth-note triplet grid."""
+    sixteenth = nearest_error(hits, (0, 240, 480, 720))
+    triplet = nearest_error(hits, (0, 320, 640))
+    if triplet < 42 and triplet < sixteenth * 0.75:
+        return 8
+    return 16
+
+
+def linear_drift(samples):
+    """Slope of offset against time, as a fraction of the span. None if there is too little to say."""
+    if len(samples) < 8:
+        return None
+    xs = [tick for tick, _offset, _weight in samples]
+    span = xs[-1] - xs[0]
+    if span < TICKS_PER_BAR * 4:
+        return None
+    mean_x = weighted_mean([(tick, weight) for tick, _offset, weight in samples])
+    mean_y = weighted_mean([(offset, weight) for _tick, offset, weight in samples])
+    var = sum(weight * (tick - mean_x) ** 2 for tick, _offset, weight in samples)
+    if var <= 0:
+        return 0.0
+    slope = sum(weight * (tick - mean_x) * (offset - mean_y) for tick, offset, weight in samples) / var
+    # slope is ticks of wander per tick of music, which is the tempo error as a fraction.
+    return slope
+
+
+def fold_template(hits, bars, resolution):
+    step = TICKS_PER_BAR // resolution
+    slot_count = bars * resolution
+    period = bars * TICKS_PER_BAR
+    # cycle -> slot -> list of (offset, velocity, weight)
+    cycles = {}
+    last_tick = 0
+    for tick, pitch, velocity, weight in hits:
+        last_tick = max(last_tick, tick)
+        grid = int(round(tick / step))
+        offset = tick - grid * step
+        if abs(offset) >= step / 2:
+            continue
+        slot = grid % slot_count
+        cycle = grid // slot_count
+        if cycle < 0:
+            continue
+        cycles.setdefault(cycle, {}).setdefault(slot, []).append((offset, velocity, velocity * weight))
+    complete = max(0, (last_tick + step // 2) // period)
+    # Drop a short leftover bar so a cutoff hit does not vote.
+    use = [cycle for cycle in range(complete) if cycle in cycles]
+    if len(use) < MIN_CYCLES:
+        return None
+    per_slot = []
+    occupied = []
+    for slot in range(slot_count):
+        samples = []
+        for cycle in use:
+            hits_here = cycles.get(cycle, {}).get(slot)
+            if not hits_here:
+                continue
+            strength = sum(weight for _offset, _velocity, weight in hits_here)
+            if strength <= 0:
+                continue
+            offset = weighted_median([(off, weight) for off, _velocity, weight in hits_here])
+            velocity = weighted_mean([(vel, weight) for _off, vel, weight in hits_here])
+            samples.append((offset, velocity, strength))
+        per_slot.append(samples)
+        if len(samples) >= max(3, int(0.45 * len(use))):
+            occupied.append(slot)
+    if len(occupied) < MIN_OCCUPIED:
+        return None
+    # A step that is early in some bars and late in others is not one pocket.
+    # Leave it neutral instead of keeping whichever side won the median.
+    stable = []
+    mads = []
+    for slot in occupied:
+        samples = per_slot[slot]
+        centre = weighted_median([(offset, weight) for offset, _velocity, weight in samples])
+        total = sum(weight for _offset, _velocity, weight in samples)
+        far = sum(weight for offset, _velocity, weight in samples if abs(offset - centre) > 100)
+        if total <= 0 or far > 0.40 * total:
+            continue
+        mad = weighted_median([(abs(offset - centre), weight)
+                               for offset, _velocity, weight in samples])
+        stable.append(slot)
+        mads.append(mad)
+    occupied = stable
+    if len(occupied) < MIN_OCCUPIED or not mads:
+        return None
+    mads.sort()
+    median_mad = mads[len(mads) // 2]
+    if median_mad > MAD_LIMIT or mads[-1] > WORST_MAD:
+        return None
+    reference_pool = [velocity for tick, pitch, velocity, weight in hits if weight >= 1]
+    reference = statistics.median(reference_pool) if reference_pool else statistics.median(
+        velocity for _tick, _pitch, velocity, _weight in hits)
+    if reference <= 0:
+        reference = 1
+    slots = []
+    for slot in range(slot_count):
+        samples = per_slot[slot]
+        if slot not in occupied:
+            slots.append({"offset_ticks": 0, "velocity_pct": 100})
+            continue
+        offset = int(round(weighted_median([(off, weight) for off, _vel, weight in samples])))
+        mean_velocity = weighted_mean([(vel, weight) for _off, vel, weight in samples])
+        velocity = max(50, min(150, int(round(100 * mean_velocity / reference))))
+        limit = step // 2 - 1
+        offset = max(-limit, min(limit, offset))
+        slots.append({"offset_ticks": offset, "velocity_pct": velocity})
+    feel = sum(abs(slots[slot]["offset_ticks"]) for slot in occupied) / len(occupied)
+    spread = max(slots[slot]["velocity_pct"] for slot in occupied) - min(
+        slots[slot]["velocity_pct"] for slot in occupied)
+    if feel < 4 and spread < 10:
+        return None
+    return {
+        "bars": bars,
+        "resolution": resolution,
+        "slots": slots,
+        "mad": round(median_mad, 2),
+        "feel": round(feel, 2),
+        "spread": spread,
+        "occupied": len(occupied),
+        "cycles": len(use),
+    }
+
+
+def anchor_drift(hits):
+    """How far the kick and snare walk away from the click, as a fraction."""
+    samples = []
+    for tick, pitch, velocity, weight in hits:
+        if pitch not in (36, 38, 40):
+            continue
+        nearest = int(round(tick / PPQ)) * PPQ
+        offset = tick - nearest
+        if abs(offset) <= PPQ * 0.22:
+            samples.append((tick, offset, velocity * weight))
+    return linear_drift(samples)
+
+
+def best_fold(hits):
+    resolution = choose_resolution(hits)
+    candidates = []
+    for bars in (1, 2, 4):
+        folded = fold_template(hits, bars, resolution)
+        if folded is not None:
+            candidates.append(folded)
+    if not candidates:
+        return None
+    shortest = min(item["bars"] for item in candidates)
+    # Prefer one bar. Step up only when the shorter fold is clearly less stable.
+    chosen = min((item for item in candidates if item["bars"] == shortest), key=lambda item: item["mad"])
+    for item in candidates:
+        if item["bars"] > chosen["bars"] and item["mad"] + 8 < chosen["mad"]:
+            chosen = item
+    return chosen
+
+
+def extract_take(midi, claimed_bpm):
+    division, tempos, notes = parse_midi(midi)
+    problem = tempo_problem(tempos, claimed_bpm)
+    if problem:
+        return problem
+    hits = []
+    for tick, pitch, velocity in scale_hits(notes, division):
+        if not 0 <= pitch <= 127 or not 1 <= velocity <= 127:
+            continue
+        hits.append((tick, pitch, velocity, role_weight(pitch)))
+    if len(hits) < 16:
+        return "too few hits"
+    drift = anchor_drift(hits)
+    if drift is not None and abs(drift) > 0.01:
+        return "tempo drifts"
+    folded = best_fold(hits)
+    if folded is None:
+        return "high variance"
+    return folded
+
+
+def category_for_style(style):
+    """Map a dataset style onto one library category, or None to skip it."""
+    primary, _, sub = style.lower().partition("/")
+    if "shuffle" in style.lower():
+        return "shuffle"
+    if primary == "jazz":
+        return "swing" if sub == "swing" else "jazz"
+    if primary == "hiphop" or (primary == "dance" and "break" in sub):
+        return "hiphop"
+    if primary in ("afrobeat", "afrocuban", "latin", "highlife"):
+        return "african"
+    if primary in ("funk", "reggae", "rock", "soul", "pop", "neworleans", "punk", "gospel", "blues", "dance"):
+        return "funk"
+    return None
+
+
+def find_info(root):
+    root = Path(root)
+    direct = root / "info.csv"
+    if direct.is_file():
+        return root, direct
+    nested = root / "groove" / "info.csv"
+    if nested.is_file():
+        return root / "groove", nested
+    raise SystemExit(f"no info.csv under {root}")
+
+
+def load_rows(root):
+    base, info = find_info(root)
+    with info.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    return base, rows
+
+
+def consider(base, row):
+    if row["beat_type"] != "beat" or row["time_signature"] != "4-4":
+        return None
+    category = category_for_style(row["style"])
+    if category is None:
+        return None
+    path = base / row["midi_filename"]
+    try:
+        result = extract_take(path.read_bytes(), int(row["bpm"]))
+    except (OSError, ValueError, IndexError) as exc:
+        return {"id": row["id"], "reject": str(exc)}
+    if isinstance(result, str):
+        return {"id": row["id"], "style": row["style"], "reject": result}
+    result.update({
+        "id": row["id"],
+        "drummer": row["drummer"],
+        "style": row["style"],
+        "bpm": int(row["bpm"]),
+        "category": category,
+        "file": row["midi_filename"],
+    })
+    return result
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        print("usage: import-gmd DATA_DIR [--out candidates.json]", file=sys.stderr)
+        return 2
+    out = None
+    if "--out" in argv:
+        out = Path(argv[argv.index("--out") + 1])
+    base, rows = load_rows(argv[1])
+    kept, rejected = [], {}
+    for row in rows:
+        item = consider(base, row)
+        if item is None:
+            continue
+        if "reject" in item:
+            rejected[item["reject"]] = rejected.get(item["reject"], 0) + 1
+            continue
+        kept.append(item)
+    payload = {"kept": kept, "rejected": rejected, "beats": sum(1 for row in rows if row["beat_type"] == "beat")}
+    text = json.dumps(payload, indent=2)
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text + "\n", encoding="utf-8")
+        print(f"kept {len(kept)} rejected {sum(rejected.values())} -> {out}", file=sys.stderr)
+        for reason, count in sorted(rejected.items(), key=lambda pair: -pair[1]):
+            print(f"  {count:4} {reason}", file=sys.stderr)
+    else:
+        print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

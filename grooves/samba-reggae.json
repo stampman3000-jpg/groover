@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Samba Reggae",
+  "category": "african",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer5 playing latin/brazilian-sambareggae at 96 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer5/session1/12. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -18, "velocity_pct": 121},
+    {"offset_ticks": -24, "velocity_pct": 121},
+    {"offset_ticks": -30, "velocity_pct": 107},
+    {"offset_ticks": -36, "velocity_pct": 135},
+    {"offset_ticks": -20, "velocity_pct": 128},
+    {"offset_ticks": -30, "velocity_pct": 108},
+    {"offset_ticks": -38, "velocity_pct": 140},
+    {"offset_ticks": -44, "velocity_pct": 121},
+    {"offset_ticks": -36, "velocity_pct": 123},
+    {"offset_ticks": -54, "velocity_pct": 121},
+    {"offset_ticks": -44, "velocity_pct": 122},
+    {"offset_ticks": -50, "velocity_pct": 130},
+    {"offset_ticks": -30, "velocity_pct": 123},
+    {"offset_ticks": -36, "velocity_pct": 137},
+    {"offset_ticks": -44, "velocity_pct": 134},
+    {"offset_ticks": -50, "velocity_pct": 135}
+  ]
+}

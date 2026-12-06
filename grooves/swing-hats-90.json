@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Swing Hats 90",
+  "category": "swing",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer9 playing rock at 90 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer9/session1/28. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -26, "velocity_pct": 119},
+    {"offset_ticks": 68, "velocity_pct": 66},
+    {"offset_ticks": -22, "velocity_pct": 135},
+    {"offset_ticks": 68, "velocity_pct": 98},
+    {"offset_ticks": -32, "velocity_pct": 115},
+    {"offset_ticks": 56, "velocity_pct": 55},
+    {"offset_ticks": -26, "velocity_pct": 126},
+    {"offset_ticks": 60, "velocity_pct": 138},
+    {"offset_ticks": -12, "velocity_pct": 94},
+    {"offset_ticks": 74, "velocity_pct": 94},
+    {"offset_ticks": -6, "velocity_pct": 124},
+    {"offset_ticks": 74, "velocity_pct": 130},
+    {"offset_ticks": -20, "velocity_pct": 121},
+    {"offset_ticks": 24, "velocity_pct": 108},
+    {"offset_ticks": -34, "velocity_pct": 132},
+    {"offset_ticks": 52, "velocity_pct": 139}
+  ]
+}

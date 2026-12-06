@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Pushed Hats",
+  "category": "funk",
+  "source": "Groove 1.0",
+  "credit": "Factory preset from Groove 1.0. The in-between hats lead the beat by about 8 to 22 ticks.",
   "bars": 1,
   "resolution": 16,
   "slots": [

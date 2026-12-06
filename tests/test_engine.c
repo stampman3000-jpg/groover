@@ -111,15 +111,44 @@ static void test_zero_and_invalid(void) {
     assert(memcmp(before, notes, sizeof notes) == 0);
 }
 
+static int category_rank(const char *category) {
+    const char *order[] = {"swing", "shuffle", "jazz", "hiphop", "african", "funk", "other"};
+    for (int i = 0; i < 7; ++i) {
+        if (strcmp(category, order[i]) == 0)
+            return i;
+    }
+    return -1;
+}
+
 static void test_presets(void) {
-    assert(groove_preset_count >= 11);
+    const char *original[] = {
+        "drunk", "half-time-pocket", "laid-back-hip-hop", "lazy-backbeat", "pushed-hats",
+        "shuffle-8ths", "straight-humanised", "swing-54", "swing-58", "swing-62", "swing-66"
+    };
+    int seen[11] = {0};
+    int previous = -1;
+    assert(groove_preset_count >= 47);
     for (size_t i = 0; i < groove_preset_count; ++i) {
         const GroovePreset *preset = &groove_presets[i];
-        assert(preset->id[0] && preset->name[0]);
+        const int rank = category_rank(preset->category);
+        const int step = (int)(3840 / preset->pattern.resolution);
+        assert(preset->id[0] && preset->name[0] && rank >= previous);
+        previous = rank;
         assert(groove_apply(NULL, 0, 3840, &preset->pattern, (GrooveOptions){100, 0, 1}) == GROOVE_OK);
+        for (unsigned slot = 0; slot < preset->pattern.bars * preset->pattern.resolution; ++slot) {
+            const int offset = preset->pattern.slots[slot].offset_ticks;
+            assert(offset > -step / 2 && offset < step / 2);
+            assert(preset->pattern.slots[slot].velocity_pct <= 150);
+        }
+        for (int id = 0; id < 11; ++id) {
+            if (strcmp(preset->id, original[id]) == 0)
+                seen[id] = 1;
+        }
         if (strcmp(preset->id, "swing-62") == 0)
             assert(preset->pattern.slots[1].offset_ticks == 58);
     }
+    for (int id = 0; id < 11; ++id)
+        assert(seen[id]);
 }
 
 int main(void) {

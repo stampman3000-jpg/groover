@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Drunk",
+  "category": "other",
+  "source": "Groove 1.0",
+  "credit": "Factory preset from Groove 1.0. Wide, uneven pushes and lays around a 16th grid.",
   "bars": 1,
   "resolution": 16,
   "slots": [

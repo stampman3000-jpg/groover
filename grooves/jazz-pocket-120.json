@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Jazz Pocket 120",
+  "category": "jazz",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer3 playing jazz at 120 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer3/session1/15. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -48, "velocity_pct": 141},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -46, "velocity_pct": 127},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 92, "velocity_pct": 84},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -48, "velocity_pct": 110},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 70, "velocity_pct": 108},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -60, "velocity_pct": 127},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 94, "velocity_pct": 95},
+    {"offset_ticks": -114, "velocity_pct": 73}
+  ]
+}

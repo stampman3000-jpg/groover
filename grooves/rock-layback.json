@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Rock Layback",
+  "category": "funk",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer2 playing rock at 110 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer2/session1/1. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 48, "velocity_pct": 131},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 36, "velocity_pct": 101},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 50, "velocity_pct": 144},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 34, "velocity_pct": 121},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 38, "velocity_pct": 120},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 50, "velocity_pct": 129},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 42, "velocity_pct": 128},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 44, "velocity_pct": 130},
+    {"offset_ticks": 0, "velocity_pct": 100}
+  ]
+}

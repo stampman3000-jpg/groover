@@ -2,6 +2,7 @@
 
 import copy
 import ctypes as ct
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,10 +19,16 @@ from test_cli import FakeBridge
 
 PLUGIN = Path(sys.argv.pop(1)).resolve()
 ROOT = Path(__file__).resolve().parents[1]
-PARAMS = {
-    param["key"]: i for i, param in
-    enumerate(json.loads((ROOT / "vst" / "params.json").read_text())["params"])
-}
+PARAM_DEFS = json.loads((ROOT / "vst" / "params.json").read_text())["params"]
+PARAMS = {param["key"]: i for i, param in enumerate(PARAM_DEFS)}
+GROOVE_MAX = next(param["max"] for param in PARAM_DEFS if param["key"] == "groove")
+
+
+def factory_presets():
+    spec = importlib.util.spec_from_file_location("build_presets", ROOT / "tools" / "build_presets.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.ordered((ROOT / "grooves").glob("*.json"))
 PTR = ct.c_void_p
 INT = ct.c_int32
 FLOAT = ct.c_float
@@ -193,7 +200,8 @@ class PluginTest(unittest.TestCase):
         self.write_groove("20-pocket.json", "User pocket")
         host = self.open()
         self.assertIn("1 user grooves, 1 skipped", host.display("status"))
-        host.set("groove", 11 / 42)
+        factory = len(factory_presets())
+        host.set("groove", factory / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "User pocket")
         chunk = host.save()
         host.close()
@@ -202,7 +210,7 @@ class PluginTest(unittest.TestCase):
         host = self.open()
         host.load(chunk)
         self.assertEqual(host.display("groove"), "User pocket")
-        self.assertAlmostEqual(host.get("groove"), 12 / 42)
+        self.assertAlmostEqual(host.get("groove"), (factory + 1) / GROOVE_MAX)
 
         host.set("amount", 0)
         host.tap("apply")
@@ -217,7 +225,9 @@ class PluginTest(unittest.TestCase):
         self.server.selected = (0, 1)
         host = self.open()
         host.set("target", 3 / 10)
-        host.set("groove", 9 / 42)  # Swing 62
+        swing = next(index for index, path in enumerate(factory_presets()) if path.stem == "swing-62")
+        host.set("groove", swing / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "Swing 62%")
         host.set("velocity", 0)
         before = copy.deepcopy(self.server.clips)
         host.tap("apply")

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Jazz Sixteenths",
+  "category": "jazz",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer3 playing jazz at 105 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer3/session1/8. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 14, "velocity_pct": 130},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 24, "velocity_pct": 82},
+    {"offset_ticks": 82, "velocity_pct": 100},
+    {"offset_ticks": 20, "velocity_pct": 121},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 16, "velocity_pct": 125},
+    {"offset_ticks": 46, "velocity_pct": 97},
+    {"offset_ticks": 24, "velocity_pct": 119},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 22, "velocity_pct": 118},
+    {"offset_ticks": 56, "velocity_pct": 126},
+    {"offset_ticks": 10, "velocity_pct": 126},
+    {"offset_ticks": 64, "velocity_pct": 143},
+    {"offset_ticks": 12, "velocity_pct": 116},
+    {"offset_ticks": 54, "velocity_pct": 127}
+  ]
+}

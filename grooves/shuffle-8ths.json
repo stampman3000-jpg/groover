@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Shuffle Eighths",
+  "category": "shuffle",
+  "source": "Research",
+  "credit": "Even eighth-note triplet shuffle from Groove 1.0. The off-8th is 160 ticks late, which lands it on the third eighth-note triplet (640 instead of 480). Not a recorded take.",
   "bars": 1,
   "resolution": 8,
   "slots": [

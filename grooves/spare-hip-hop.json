@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Spare Hip Hop",
+  "category": "hiphop",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer5 playing hiphop/groove6 at 87 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer5/eval_session/6. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": -34, "velocity_pct": 126},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -18, "velocity_pct": 88},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -8, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -14, "velocity_pct": 120},
+    {"offset_ticks": -4, "velocity_pct": 63},
+    {"offset_ticks": -34, "velocity_pct": 124},
+    {"offset_ticks": 8, "velocity_pct": 50},
+    {"offset_ticks": -46, "velocity_pct": 109},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -32, "velocity_pct": 150},
+    {"offset_ticks": 10, "velocity_pct": 70},
+    {"offset_ticks": -48, "velocity_pct": 104},
+    {"offset_ticks": 24, "velocity_pct": 58}
+  ]
+}

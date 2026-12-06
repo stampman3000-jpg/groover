@@ -1,6 +1,9 @@
 {
   "version": 1,
   "name": "Laid-Back Hip-Hop",
+  "category": "hiphop",
+  "source": "Research",
+  "credit": "Hand-set pocket from Groove 1.0. Beats 2 and 4 are 31 and 38 ticks late, and the other 16ths sit behind the grid. Not a transcription of a record.",
   "bars": 1,
   "resolution": 16,
   "slots": [

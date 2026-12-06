@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Funk Pocket 105",
+  "category": "funk",
+  "source": "Groove MIDI Dataset",
+  "credit": "Timing and accents from drummer8 playing funk/groove2 at 105 BPM in the Groove MIDI Dataset (Google LLC, CC BY 4.0), performance drummer8/eval_session/2. Gillick, Roberts, Engel, Eck, and Bamman, ICML 2019.",
+  "bars": 1,
+  "resolution": 16,
+  "slots": [
+    {"offset_ticks": 4, "velocity_pct": 114},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": -8, "velocity_pct": 56},
+    {"offset_ticks": 68, "velocity_pct": 91},
+    {"offset_ticks": 4, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 28, "velocity_pct": 70},
+    {"offset_ticks": 64, "velocity_pct": 101},
+    {"offset_ticks": 26, "velocity_pct": 71},
+    {"offset_ticks": 66, "velocity_pct": 73},
+    {"offset_ticks": 22, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 20, "velocity_pct": 150},
+    {"offset_ticks": 0, "velocity_pct": 100},
+    {"offset_ticks": 22, "velocity_pct": 73},
+    {"offset_ticks": 0, "velocity_pct": 100}
+  ]
+}
