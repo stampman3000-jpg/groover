@@ -13,10 +13,13 @@ def template(path):
     name = data["name"]
     if not name or not name.isascii() or not name.isprintable():
         raise ValueError(f"{path}: use a printable ASCII name for the built-in table")
+    category = data.get("category") or "Other/User"
+    if not isinstance(category, str) or not category.isascii() or not category.isprintable():
+        raise ValueError(f"{path}: use a printable ASCII category")
     bars, resolution, slots = data["bars"], data["resolution"], data["slots"]
     if bars not in (1, 2, 4) or resolution not in (8, 16, 32) or len(slots) != bars * resolution:
         raise ValueError(f"{path}: wrong slot count or grid size")
-    print(f"    {{ {json.dumps(path.stem)}, {json.dumps(name)}, {{ {bars}, {resolution}, {{")
+    print(f"    {{ {json.dumps(path.stem)}, {json.dumps(name)}, {json.dumps(category)}, {{ {bars}, {resolution}, {{")
     for slot in slots:
         offset = slot["offset_ticks"]
         velocity = slot["velocity_pct"]

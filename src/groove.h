@@ -52,8 +52,17 @@ typedef enum {
 typedef struct {
     const char *id;
     const char *name;
+    const char *category;
     GrooveTemplate pattern;
 } GroovePreset;
+
+typedef struct {
+    uint16_t timing_ticks;     /* 0 to 60 ticks std dev */
+    uint16_t velocity_pct;     /* 0 to 100 % */
+    uint32_t seed;             /* deterministic seed */
+    uint8_t tight_downbeats;   /* 1 = less jitter on beat 1 and backbeats */
+    uint8_t separate_drums;    /* 1 = no overlapping notes of the same pitch */
+} GrooveHumaniseOptions;
 
 /* Provided by the compiled preset table. groove.c also builds on its own. */
 extern const GroovePreset groove_presets[];
@@ -71,6 +80,12 @@ GrooveResult groove_apply(GrooveNote *notes, size_t count, int32_t clip_ticks,
 GrooveResult groove_apply_with_velocity(GrooveNote *notes, size_t count, int32_t clip_ticks,
                                         const GrooveTemplate *pattern, GrooveOptions options,
                                         unsigned velocity_pct);
+
+/* Apply deterministic Gaussian timing and velocity humanisation in place.
+ * Preserves note count, pitches, probabilities, nondecreasing tick order,
+ * clip bounds [0, clip_ticks - 1], and same-pitch drum separation when set. */
+GrooveResult groove_humanise(GrooveNote *notes, size_t count, int32_t clip_ticks,
+                             GrooveHumaniseOptions options);
 
 #ifdef __cplusplus
 }

@@ -10,3 +10,12 @@ groove_next
 groove_name_text
 status
 preview
+category
+category_prev
+category_next
+category_name_text
+hum_timing
+hum_velocity
+hum_seed
+hum_new_seed
+hum_tight

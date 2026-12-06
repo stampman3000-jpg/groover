@@ -86,7 +86,7 @@ $(VST_BUILD)/shadow_art: $(OPEN_MPC)/tools/shadow_art.c | $(VST_BUILD)/params.h
 	$(CC) -O2 -I"$(OPEN_MPC)/tools/vendor/force-shadow/tools" $< -lm -o $@
 
 plugin-skin: $(VST_BUILD)/shadow_art
-	PYTHONDONTWRITEBYTECODE=1 SKIN_PREVIEW="$(abspath $(VST_BUILD)/preview)" $(PYTHON) "$(OPEN_MPC)/tools/gen_vst.py" vst/vst.json
+	PYTHONDONTWRITEBYTECODE=1 OPEN_MPC="$(abspath $(OPEN_MPC))" SKIN_PREVIEW="$(abspath $(VST_BUILD)/preview)" $(PYTHON) "$(OPEN_MPC)/tools/gen_vst.py" vst/vst.json
 
 $(PLUGIN_BUILD):
 	mkdir -p $@

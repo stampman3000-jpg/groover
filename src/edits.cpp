@@ -123,6 +123,19 @@ Changes plan_edits(const Bridge &bridge, const Project &project, const EditOptio
             error(clip_label(clip) + " has more drum hits than can fit without reordering or overlapping them");
         if (status != GROOVE_OK)
             error(clip_label(clip) + " could not be processed by the groove engine");
+        if (args.humanise_timing > 0 || args.humanise_velocity > 0) {
+            const auto hum = groove_humanise(after.data(), count, clip.length, {
+                args.humanise_timing,
+                args.humanise_velocity,
+                args.humanise_seed,
+                args.humanise_tight_downbeats,
+                track->second.type == "drum"
+            });
+            if (hum == GROOVE_NO_ROOM)
+                error(clip_label(clip) + " has more drum hits than can fit without reordering or overlapping them");
+            if (hum != GROOVE_OK)
+                error(clip_label(clip) + " could not be processed by the humaniser");
+        }
         changes.push_back({clip, track_id(track->second), std::move(before), std::move(after)});
     }
     check_revision(bridge, project);

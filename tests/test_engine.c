@@ -115,11 +115,73 @@ static void test_presets(void) {
     assert(groove_preset_count >= 11);
     for (size_t i = 0; i < groove_preset_count; ++i) {
         const GroovePreset *preset = &groove_presets[i];
-        assert(preset->id[0] && preset->name[0]);
+        assert(preset->id[0] && preset->name[0] && preset->category[0]);
         assert(groove_apply(NULL, 0, 3840, &preset->pattern, (GrooveOptions){100, 0, 1}) == GROOVE_OK);
         if (strcmp(preset->id, "swing-62") == 0)
             assert(preset->pattern.slots[1].offset_ticks == 58);
     }
+}
+
+static void test_humaniser(void) {
+    GrooveNote orig[8];
+    for (int i = 0; i < 8; ++i)
+        orig[i] = (GrooveNote){i * 240, 120, 42, 90, 100};
+
+    /* 0 timing and 0 velocity is an exact no-op */
+    GrooveNote zero[8];
+    memcpy(zero, orig, sizeof orig);
+    assert(groove_humanise(zero, 8, 1920, (GrooveHumaniseOptions){0, 0, 42, 0, 1}) == GROOVE_OK);
+    assert(memcmp(zero, orig, sizeof orig) == 0);
+
+    /* Determinism per seed */
+    GrooveNote run1[8], run2[8], diff[8];
+    memcpy(run1, orig, sizeof orig);
+    memcpy(run2, orig, sizeof orig);
+    memcpy(diff, orig, sizeof orig);
+    assert(groove_humanise(run1, 8, 1920, (GrooveHumaniseOptions){15, 25, 77, 0, 1}) == GROOVE_OK);
+    assert(groove_humanise(run2, 8, 1920, (GrooveHumaniseOptions){15, 25, 77, 0, 1}) == GROOVE_OK);
+    assert(groove_humanise(diff, 8, 1920, (GrooveHumaniseOptions){15, 25, 78, 0, 1}) == GROOVE_OK);
+    assert(memcmp(run1, run2, sizeof orig) == 0);
+    assert(memcmp(run1, diff, sizeof orig) != 0);
+
+    /* Bounds: nondecreasing ticks, inside [0, clip_ticks - 1], velocity [1, 127], no same-pitch overlap */
+    for (int i = 0; i < 8; ++i) {
+        assert(run1[i].tick >= 0 && run1[i].tick < 1920);
+        assert(run1[i].velocity >= 1 && run1[i].velocity <= 127);
+        assert(run1[i].length >= 1 && run1[i].tick + run1[i].length <= 1920);
+        if (i > 0)
+            assert(run1[i].tick > run1[i - 1].tick);
+    }
+
+    /* Extreme timing never pushes notes past neighbours */
+    GrooveNote tight_pair[3] = {{100, 50, 36, 100, 100}, {102, 50, 36, 100, 100}, {104, 50, 36, 100, 100}};
+    assert(groove_humanise(tight_pair, 3, 200, (GrooveHumaniseOptions){200, 100, 12, 0, 1}) == GROOVE_OK);
+    assert(tight_pair[0].tick < tight_pair[1].tick && tight_pair[1].tick < tight_pair[2].tick);
+    assert(tight_pair[0].tick >= 0 && tight_pair[2].tick < 200);
+
+    /* Tight downbeats reduces jitter on beat 1 (tick 0) & backbeat (tick 960) */
+    long b1_loose = 0, b1_tight = 0, off_loose = 0, off_tight = 0;
+    for (uint32_t s = 1; s <= 40; ++s) {
+        GrooveNote loose[3] = {{0, 100, 36, 100, 100}, {240, 100, 42, 100, 100}, {960, 100, 38, 100, 100}};
+        GrooveNote tight[3] = {{0, 100, 36, 100, 100}, {240, 100, 42, 100, 100}, {960, 100, 38, 100, 100}};
+        assert(groove_humanise(loose, 3, 3840, (GrooveHumaniseOptions){20, 0, s, 0, 1}) == GROOVE_OK);
+        assert(groove_humanise(tight, 3, 3840, (GrooveHumaniseOptions){20, 0, s, 1, 1}) == GROOVE_OK);
+        b1_loose += loose[0].tick;
+        b1_tight += tight[0].tick;
+        long d_l = loose[1].tick - 240;
+        long d_t = tight[1].tick - 240;
+        off_loose += d_l < 0 ? -d_l : d_l;
+        off_tight += d_t < 0 ? -d_t : d_t;
+    }
+    assert(b1_tight <= b1_loose);
+    assert(off_tight == off_loose); /* offbeat is unaffected */
+
+    /* Invalid options leave notes untouched */
+    GrooveNote untouched[2] = {{10, 50, 36, 80, 100}, {20, 50, 42, 80, 100}};
+    GrooveNote check[2];
+    memcpy(check, untouched, sizeof untouched);
+    assert(groove_humanise(check, 2, 100, (GrooveHumaniseOptions){241, 0, 1, 0, 1}) == GROOVE_BAD_OPTIONS);
+    assert(memcmp(check, untouched, sizeof untouched) == 0);
 }
 
 int main(void) {
@@ -129,6 +191,7 @@ int main(void) {
     test_bounds_and_overlaps();
     test_zero_and_invalid();
     test_presets();
-    puts("Groove engine: 6 groups passed");
+    test_humaniser();
+    puts("Groove engine: 7 groups passed");
     return 0;
 }

@@ -46,6 +46,16 @@ UserGroove read_groove(const fs::path &file) {
     const auto name = data.at("name").get<std::string>();
     if (name.empty() || name.find_first_of("\r\n\t") != std::string::npos)
         error("invalid groove name in " + file.string());
+    std::string category = "Other/User";
+    if (data.contains("category") && !data["category"].is_null()) {
+        if (!data["category"].is_string())
+            error("invalid groove category in " + file.string());
+        category = data["category"].get<std::string>();
+        if (category.find_first_of("\r\n\t") != std::string::npos)
+            error("invalid groove category in " + file.string());
+        if (category.empty())
+            category = "Other/User";
+    }
     GrooveTemplate result{};
     result.bars = static_cast<unsigned>(json_int(data, "bars", 1, 4));
     result.resolution = static_cast<unsigned>(json_int(data, "resolution", 8, 32));
@@ -63,7 +73,7 @@ UserGroove read_groove(const fs::path &file) {
                 json_int(slot, "length_pct", 0, GROOVE_MAX_FACTOR) : 100)
         };
     }
-    return {file, name, result};
+    return {file, name, category, result};
 }
 
 std::vector<fs::path> groove_files(const fs::path &directory) {

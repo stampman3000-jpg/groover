@@ -5,11 +5,16 @@ Groove gives MPC note clips a reusable feel. Drag the hats a little late, push a
 ## Play with a groove on the MPC
 
 1. Unzip the candidate for your device. Copy the whole `Stampman3000 - VST - Groove` folder into `VST2 Plugins` at the root of the drive. Use armv7 for the original MPC One and aarch64 for Gen 2.
-2. Open a scratch project with a drum pattern. Add Groove as an insert and pick **Swing 58%** with the template arrows. The four Q-Links select **Groove**, **Amount**, **Target**, and **Velocity**.
+2. Open a scratch project with a drum pattern. Add Groove as an insert. Pick a **Category** (`Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`, or `Other/User`) and then a **Groove** within it (for example **Swing 58%**). Q-Links are arranged in three columns:
+   - **Q1–Q4**: Category, Groove, Amount, Velocity
+   - **Q5–Q8**: Target, Timing (Humaniser), Vel % (Humaniser), Seed
+   - **Q9–Q12**: Tight Beats, New Seed, Apply, Undo
 3. Set **Target** to **Selected** or a numbered track. **Tracks 1–8** uses all populated note clips on those tracks. **All** uses all populated note tracks. Groove works on the currently selected Main or Clip Matrix row and shows that row in the preview.
-4. Set **Amount** to 100% and **Velocity** to 0% for the first listen. Tap **Apply**, read the preview, then tap **Apply** again when prompted. The preview shows the number of affected clips and hits and the timing shift in ticks. **Undo** asks for the same deliberate second tap.
+4. Set **Amount** to 100% and **Velocity** to 0% for the first listen. Tap **Apply**, read the preview line, then tap **Apply** again when prompted. The preview shows the affected track/clips, note count, and timing shift range in ticks. **Undo** asks for the same deliberate second tap.
 
-On the plugin, **Amount** sets timing and gate depth from 0–200%. **Velocity** independently sets how much of the accents to apply from 0–100%. Try Amount 0% with Velocity 100% to apply accents to the existing rhythm. The insert passes audio through at full float precision.
+On the plugin, **Amount** sets timing and gate depth from 0–200%. **Velocity** independently sets how much of the accents to apply from 0–100%. Try Amount 0% with Velocity 100% to apply accents to the existing rhythm.
+
+The **Humaniser** section adds repeatable Gaussian microtiming (**Timing**, shown in ticks and ms at the current tempo) and **Vel %** variation using **Seed** (plus **New Seed** to pick a fresh seed). Enable **Tight Beats** to keep beat 1 and backbeats (beats 2 and 4) tighter while offbeats breathe. Humaniser stacks after the groove when both are set, and a single **Undo** restores the original notes. The insert passes audio through at full float precision.
 
 ## Drop a WAV on the Mac
 
@@ -87,7 +92,7 @@ Use `--downbeat-ms` for a fixed downbeat and `--strong-onset` to adjust which hi
 
 ## Groove JSON
 
-Grooves repeat every 1, 2 or 4 bars at 8, 16 or 32 slots per bar. The `slots` array has `bars × resolution` entries, beginning at the downbeat. Offsets are signed native MPC ticks at 960 PPQ. A sixteenth is 240 ticks. Velocity and length percentages run from 0 to 400. Omit `length_pct` for a 100% length factor.
+Grooves repeat every 1, 2 or 4 bars at 8, 16 or 32 slots per bar. The `slots` array has `bars × resolution` entries, beginning at the downbeat. Offsets are signed native MPC ticks at 960 PPQ. A sixteenth is 240 ticks. Velocity and length percentages run from 0 to 400. Omit `length_pct` for a 100% length factor. An optional `"category"` field (`Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`) groups the groove in the plugin; files without it appear under `Other/User`.
 
 ```json
 {

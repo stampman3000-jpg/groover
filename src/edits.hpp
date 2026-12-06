@@ -14,6 +14,10 @@ struct EditOptions {
     bool all = false;
     bool keep_feel = false;
     bool skip_missing = false;
+    uint16_t humanise_timing = 0;
+    uint16_t humanise_velocity = 0;
+    uint32_t humanise_seed = 1;
+    bool humanise_tight_downbeats = false;
 };
 
 struct ClipEdit {

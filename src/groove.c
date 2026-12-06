@@ -130,3 +130,112 @@ GrooveResult groove_apply_with_velocity(GrooveNote *notes, size_t count, int32_t
         return GROOVE_BAD_OPTIONS;
     return apply(notes, count, clip_ticks, pattern, options, velocity_pct);
 }
+
+static uint64_t splitmix64(uint64_t *state) {
+    uint64_t z = (*state += UINT64_C(0x9e3779b97f4a7c15));
+    z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
+    return z ^ (z >> 31);
+}
+
+static double gaussian_draw(uint64_t *state) {
+    double sum = 0.0;
+    for (int k = 0; k < 12; ++k) {
+        uint64_t r = splitmix64(state);
+        sum += (double)(r >> 11) * (1.0 / 9007199254740992.0);
+    }
+    return sum - 6.0;
+}
+
+static int32_t round_double(double value) {
+    return (int32_t)(value + (value < 0.0 ? -0.5 : 0.5));
+}
+
+GrooveResult groove_humanise(GrooveNote *notes, size_t count, int32_t clip_ticks,
+                             GrooveHumaniseOptions options) {
+    if (clip_ticks <= 0 || options.timing_ticks > 240 || options.velocity_pct > 100 ||
+        (!notes && count))
+        return GROOVE_BAD_OPTIONS;
+
+    int separate = options.separate_drums && options.timing_ticks > 0;
+    GrooveResult result = validate_notes(notes, count, clip_ticks, separate);
+    if (result != GROOVE_OK || (options.timing_ticks == 0 && options.velocity_pct == 0))
+        return result;
+
+    uint64_t rng = (uint64_t)options.seed ^ UINT64_C(0x517cc1b727220a95);
+    int32_t next_start[128] = {0};
+    int32_t previous_tick = 0;
+    size_t next_later = 0;
+
+    for (size_t i = 0; i < count; ++i) {
+        GrooveNote *note = &notes[i];
+        int32_t orig_tick = note->tick;
+        double z_t = gaussian_draw(&rng);
+        double z_v = gaussian_draw(&rng);
+
+        double timing_scale = 1.0;
+        double vel_scale = 1.0;
+        if (options.tight_downbeats) {
+            int32_t bar_tick = orig_tick % GROOVE_TICKS_PER_BAR;
+            int32_t dist_b1 = bar_tick < GROOVE_TICKS_PER_BAR / 2
+                ? bar_tick : GROOVE_TICKS_PER_BAR - bar_tick;
+            int32_t d2 = bar_tick > GROOVE_PPQ ? bar_tick - GROOVE_PPQ : GROOVE_PPQ - bar_tick;
+            int32_t d4 = bar_tick > 3 * GROOVE_PPQ ? bar_tick - 3 * GROOVE_PPQ : 3 * GROOVE_PPQ - bar_tick;
+            int32_t dist_bb = d2 < d4 ? d2 : d4;
+            if (dist_b1 <= 120) {
+                timing_scale = 0.25;
+                vel_scale = 0.50;
+            } else if (dist_bb <= 120) {
+                timing_scale = 0.40;
+                vel_scale = 0.60;
+            }
+        }
+
+        if (options.velocity_pct > 0) {
+            int32_t dv = round_double(z_v * (options.velocity_pct * 0.25) * vel_scale);
+            note->velocity = (uint8_t)clamp((int64_t)note->velocity + dv, 1, 127);
+        }
+
+        if (options.timing_ticks == 0)
+            continue;
+
+        while (next_later < count && notes[next_later].tick <= orig_tick)
+            ++next_later;
+
+        int32_t earliest = previous_tick;
+        if (separate && next_start[note->pitch] > earliest)
+            earliest = next_start[note->pitch];
+        if (earliest >= clip_ticks)
+            earliest = clip_ticks - 1;
+
+        int32_t latest_neighbour = (next_later < count) ? notes[next_later].tick : (clip_ticks - 1);
+        if (latest_neighbour < earliest)
+            latest_neighbour = earliest;
+
+        int32_t dt = round_double(z_t * options.timing_ticks * timing_scale);
+        note->tick = clamp((int64_t)orig_tick + dt, earliest, latest_neighbour);
+        previous_tick = note->tick;
+        if (separate)
+            next_start[note->pitch] = note->tick + 1;
+    }
+
+    if (options.timing_ticks == 0)
+        return GROOVE_OK;
+
+    for (unsigned pitch = 0; pitch < 128; ++pitch)
+        next_start[pitch] = clip_ticks;
+    int32_t latest = clip_ticks - 1;
+    for (size_t i = count; i > 0; --i) {
+        GrooveNote *note = &notes[i - 1];
+        int32_t end = separate ? next_start[note->pitch] : clip_ticks;
+        if (note->tick > latest)
+            note->tick = latest;
+        if (note->tick >= end)
+            note->tick = end - 1;
+        if (note->length > end - note->tick)
+            note->length = end - note->tick;
+        latest = note->tick;
+        next_start[note->pitch] = note->tick;
+    }
+    return GROOVE_OK;
+}

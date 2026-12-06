@@ -26,10 +26,41 @@ namespace {
 
 constexpr int user_limit = 32;
 constexpr int last_target = 10;
-constexpr int state_version = 1;
+constexpr int category_count = 7;
+constexpr int state_version = 2;
 constexpr auto confirm_delay = 450ms;
 constexpr auto confirm_window = 15s;
 constexpr auto default_preset = "straight-humanised";
+
+constexpr const char *category_names[category_count] = {
+    "Swing", "Shuffle", "Jazz", "Hip Hop", "African", "Funk", "Other/User"
+};
+
+bool iequals(const char *a, const char *b) {
+    if (!a || !b)
+        return false;
+    while (*a && *b) {
+        unsigned char ca = static_cast<unsigned char>(*a++);
+        unsigned char cb = static_cast<unsigned char>(*b++);
+        if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+        if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+        if (ca != cb)
+            return false;
+    }
+    return *a == *b;
+}
+
+int category_index(const char *raw) {
+    if (!raw || !*raw)
+        return 6;
+    if (iequals(raw, "Swing")) return 0;
+    if (iequals(raw, "Shuffle")) return 1;
+    if (iequals(raw, "Jazz")) return 2;
+    if (iequals(raw, "Hip Hop") || iequals(raw, "Hip-Hop") || iequals(raw, "HipHop")) return 3;
+    if (iequals(raw, "African")) return 4;
+    if (iequals(raw, "Funk")) return 5;
+    return 6;
+}
 
 constexpr uint32_t hash_id(const char *text, uint32_t hash = 2166136261u) {
     while (*text)
@@ -53,6 +84,7 @@ struct UserPreset {
 struct Preset {
     uint32_t id;
     const char *name;
+    int category;
     const GrooveTemplate *pattern;
 };
 
@@ -63,7 +95,7 @@ struct Preparation {
     Clock::time_point expires{};
     Project project{};
     Changes changes;
-    std::array<char, 72> preview{};
+    std::array<char, 120> preview{};
 };
 
 class Plugin {
@@ -80,10 +112,13 @@ public:
 
     void set(const char *key, const char *value);
     int get(const char *key, char *out, int size);
+    int poll_changed(char *key, int size);
 
 private:
     static constexpr uint32_t revision_mask = 0x1fffffffu;
     static constexpr uint32_t confirm_bit = 4u;
+    static constexpr uint32_t changed_seed_bit = 1u;
+    static constexpr uint32_t changed_groove_bit = 2u;
 
     void changed();
     void press(Action action);
@@ -95,14 +130,26 @@ private:
     Preset preset(int index) const;
     int index_of(uint32_t id) const;
     int preset_count() const;
+    int category_count_for(int cat) const;
+    int category_nth(int cat, int nth) const;
+    int category_pos_of(int cat, uint32_t id) const;
+    static int default_category();
 
     const fs::path directory_;
     std::vector<UserPreset> users_;
     std::atomic<bool> library_ready_{false};
     std::atomic<uint32_t> selection_{default_id};
+    std::atomic<int> category_{default_category()};
     std::atomic<int> amount_{100};
     std::atomic<int> velocity_{100};
     std::atomic<int> target_{0};
+    std::atomic<int> hum_timing_{0};
+    std::atomic<int> hum_velocity_{0};
+    std::atomic<int> hum_seed_{1};
+    std::atomic<int> hum_tight_{0};
+    std::atomic<double> bpm_{120.0};
+    std::atomic<uint32_t> seed_rng_{0x12345678u};
+    std::atomic<uint32_t> engine_changed_mask_{0};
     std::atomic<uint32_t> revision_{0};
     std::atomic<uint32_t> mailbox_{0};
     std::atomic<uint32_t> can_confirm_{0};
@@ -111,10 +158,18 @@ private:
     std::mutex wake_lock_;
     std::condition_variable wake_;
     std::mutex status_lock_;
-    char status_[72] = "Loading grooves";
-    char preview_[72] = "";
+    char status_[120] = "Loading grooves";
+    char preview_[120] = "";
     std::thread thread_;
 };
+
+int Plugin::default_category() {
+    for (size_t i = 0; i < groove_preset_count; ++i) {
+        if (preset_id(groove_presets[i].id) == default_id)
+            return category_index(groove_presets[i].category);
+    }
+    return 6;
+}
 
 int Plugin::preset_count() const {
     return static_cast<int>(groove_preset_count) +
@@ -125,10 +180,10 @@ Preset Plugin::preset(int index) const {
     const int builtins = static_cast<int>(groove_preset_count);
     if (index < builtins) {
         const auto &factory = groove_presets[index];
-        return {preset_id(factory.id), factory.name, &factory.pattern};
+        return {preset_id(factory.id), factory.name, category_index(factory.category), &factory.pattern};
     }
     const auto &user = users_[index - builtins];
-    return {user.id, user.groove.name.c_str(), &user.groove.pattern};
+    return {user.id, user.groove.name.c_str(), category_index(user.groove.category.c_str()), &user.groove.pattern};
 }
 
 int Plugin::index_of(uint32_t id) const {
@@ -136,6 +191,43 @@ int Plugin::index_of(uint32_t id) const {
     for (int i = 0; i < count; ++i) {
         if (preset(i).id == id)
             return i;
+    }
+    return -1;
+}
+
+int Plugin::category_count_for(int cat) const {
+    const int count = preset_count();
+    int total = 0;
+    for (int i = 0; i < count; ++i) {
+        if (preset(i).category == cat)
+            ++total;
+    }
+    return total;
+}
+
+int Plugin::category_nth(int cat, int nth) const {
+    const int count = preset_count();
+    int seen = 0;
+    for (int i = 0; i < count; ++i) {
+        if (preset(i).category == cat) {
+            if (seen == nth)
+                return i;
+            ++seen;
+        }
+    }
+    return -1;
+}
+
+int Plugin::category_pos_of(int cat, uint32_t id) const {
+    const int count = preset_count();
+    int pos = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto p = preset(i);
+        if (p.category == cat) {
+            if (p.id == id)
+                return pos;
+            ++pos;
+        }
     }
     return -1;
 }
@@ -163,15 +255,40 @@ void Plugin::set(const char *key, const char *value) {
         // Revoke a pending preview before inspecting any recalled values.
         changed();
         int version, amount, velocity, target;
+        int cat = default_category();
+        int h_timing = 0, h_vel = 0, h_seed = 1, h_tight = 0;
         unsigned id;
-        if (sscanf(value, "Groove %d %x %d %d %d", &version, &id, &amount, &velocity, &target) == 5 &&
-            version == state_version && amount >= 0 && amount <= 200 && velocity >= 0 && velocity <= 100 &&
-            target >= 0 && target <= last_target) {
-            selection_ = id;
-            amount_ = amount;
-            velocity_ = velocity;
-            target_ = target;
+        int fields = sscanf(value, "Groove %d %x %d %d %d %d %d %d %d %d",
+                            &version, &id, &amount, &velocity, &target,
+                            &cat, &h_timing, &h_vel, &h_seed, &h_tight);
+        if ((fields == 10 && version == 2) || (fields == 5 && version == 1)) {
+            if (amount >= 0 && amount <= 200 && velocity >= 0 && velocity <= 100 &&
+                target >= 0 && target <= last_target &&
+                cat >= 0 && cat < category_count &&
+                h_timing >= 0 && h_timing <= 60 && h_vel >= 0 && h_vel <= 100 &&
+                h_seed >= 1 && h_seed <= 999 && h_tight >= 0 && h_tight <= 1) {
+                if (version == 1) {
+                    const int found = index_of(id);
+                    cat = found >= 0 ? preset(found).category : 6;
+                }
+                selection_ = id;
+                category_ = cat;
+                amount_ = amount;
+                velocity_ = velocity;
+                target_ = target;
+                hum_timing_ = h_timing;
+                hum_velocity_ = h_vel;
+                hum_seed_ = h_seed;
+                hum_tight_ = h_tight;
+            }
         }
+        return;
+    }
+
+    if (!strcmp(key, "lfo_bpm")) {
+        const double bpm = std::strtod(value, nullptr);
+        if (bpm > 0.0)
+            bpm_.store(bpm, std::memory_order_relaxed);
         return;
     }
 
@@ -181,35 +298,110 @@ void Plugin::set(const char *key, const char *value) {
             press(!strcmp(key, "apply") ? apply : undo);
         return;
     }
-    if (!strcmp(key, "groove")) {
-        const uint32_t id = preset(std::clamp(n, 0, preset_count() - 1)).id;
-        if (selection_.exchange(id) != id)
+    if (!strcmp(key, "hum_new_seed")) {
+        if (n == 1) {
+            uint32_t s = seed_rng_.load(std::memory_order_relaxed);
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            if (s == 0)
+                s = 0x12345678u;
+            seed_rng_.store(s, std::memory_order_relaxed);
+            int next_seed = static_cast<int>(s % 999u) + 1;
+            if (next_seed == hum_seed_.load(std::memory_order_relaxed))
+                next_seed = (next_seed % 999) + 1;
+            hum_seed_.store(next_seed, std::memory_order_relaxed);
+            engine_changed_mask_.fetch_or(changed_seed_bit, std::memory_order_relaxed);
             changed();
+        }
         return;
     }
-    auto update = [&](std::atomic<int> &param, int limit) {
-        const int setting = std::clamp(n, 0, limit);
+    if (!strcmp(key, "category")) {
+        const int cat = std::clamp(n, 0, category_count - 1);
+        if (category_.exchange(cat) != cat) {
+            if (category_pos_of(cat, selection_.load()) < 0) {
+                const int first = category_nth(cat, 0);
+                selection_.store(first >= 0 ? preset(first).id : 0u);
+                engine_changed_mask_.fetch_or(changed_groove_bit, std::memory_order_relaxed);
+            }
+            changed();
+        }
+        return;
+    }
+    if (!strcmp(key, "groove")) {
+        const int cat = category_.load();
+        const int total = category_count_for(cat);
+        if (total > 0) {
+            const int idx = category_nth(cat, std::clamp(n, 0, total - 1));
+            const uint32_t id = preset(idx).id;
+            if (selection_.exchange(id) != id)
+                changed();
+        }
+        return;
+    }
+    auto update = [&](std::atomic<int> &param, int low, int high) {
+        const int setting = std::clamp(n, low, high);
         if (param.exchange(setting) != setting)
             changed();
     };
     if (!strcmp(key, "amount"))
-        update(amount_, 200);
+        update(amount_, 0, 200);
     else if (!strcmp(key, "velocity"))
-        update(velocity_, 100);
+        update(velocity_, 0, 100);
     else if (!strcmp(key, "target"))
-        update(target_, last_target);
+        update(target_, 0, last_target);
+    else if (!strcmp(key, "hum_timing"))
+        update(hum_timing_, 0, 60);
+    else if (!strcmp(key, "hum_velocity"))
+        update(hum_velocity_, 0, 100);
+    else if (!strcmp(key, "hum_seed"))
+        update(hum_seed_, 1, 999);
+    else if (!strcmp(key, "hum_tight"))
+        update(hum_tight_, 0, 1);
+}
+
+int Plugin::poll_changed(char *key, int size) {
+    if (!key || size <= 0)
+        return 0;
+    const uint32_t mask = engine_changed_mask_.load(std::memory_order_relaxed);
+    if (!mask)
+        return 0;
+    if (mask & changed_seed_bit) {
+        engine_changed_mask_.fetch_and(~changed_seed_bit, std::memory_order_relaxed);
+        snprintf(key, size, "hum_seed");
+        return 1;
+    }
+    if (mask & changed_groove_bit) {
+        engine_changed_mask_.fetch_and(~changed_groove_bit, std::memory_order_relaxed);
+        snprintf(key, size, "groove");
+        return 1;
+    }
+    return 0;
 }
 
 int Plugin::get(const char *key, char *out, int size) {
     if (size <= 0)
         return 0;
     if (!strcmp(key, "state"))
-        return snprintf(out, size, "Groove %d %08x %d %d %d", state_version, selection_.load(),
-                        amount_.load(), velocity_.load(), target_.load());
+        return snprintf(out, size, "Groove %d %08x %d %d %d %d %d %d %d %d",
+                        state_version, selection_.load(),
+                        amount_.load(), velocity_.load(), target_.load(),
+                        category_.load(), hum_timing_.load(), hum_velocity_.load(),
+                        hum_seed_.load(), hum_tight_.load());
+    if (!strcmp(key, "category"))
+        return snprintf(out, size, "%d", category_.load());
+    if (!strcmp(key, "category_name_text") || !strcmp(key, "category_display"))
+        return snprintf(out, size, "%s", category_names[std::clamp(category_.load(), 0, category_count - 1)]);
     if (!strcmp(key, "groove") || !strcmp(key, "groove_display") || !strcmp(key, "groove_name_text")) {
+        const int cat = category_.load();
+        const int total = category_count_for(cat);
+        if (!strcmp(key, "groove")) {
+            const int pos = category_pos_of(cat, selection_.load());
+            return snprintf(out, size, "%d", pos < 0 ? 0 : pos);
+        }
+        if (total == 0)
+            return snprintf(out, size, "Empty (0 grooves)");
         const int found = index_of(selection_);
-        if (!strcmp(key, "groove"))
-            return snprintf(out, size, "%d", found < 0 ? index_of(default_id) : found);
         const char *name = found < 0 ? "Missing saved groove" : preset(found).name;
         return snprintf(out, size, "%s", name);
     }
@@ -219,13 +411,30 @@ int Plugin::get(const char *key, char *out, int size) {
         return snprintf(out, size, "%d", velocity_.load());
     if (!strcmp(key, "target"))
         return snprintf(out, size, "%d", target_.load());
+    if (!strcmp(key, "hum_timing"))
+        return snprintf(out, size, "%d", hum_timing_.load());
+    if (!strcmp(key, "hum_timing_display")) {
+        const int ticks = hum_timing_.load();
+        if (ticks == 0)
+            return snprintf(out, size, "Off");
+        const double bpm = std::clamp(bpm_.load(std::memory_order_relaxed), 20.0, 400.0);
+        const double ms = (static_cast<double>(ticks) * 60000.0) / (bpm * GROOVE_PPQ);
+        return snprintf(out, size, "%dt (%.1f ms)", ticks, ms);
+    }
+    if (!strcmp(key, "hum_velocity"))
+        return snprintf(out, size, "%d", hum_velocity_.load());
+    if (!strcmp(key, "hum_seed"))
+        return snprintf(out, size, "%d", hum_seed_.load());
+    if (!strcmp(key, "hum_tight"))
+        return snprintf(out, size, "%d", hum_tight_.load());
     if (!strcmp(key, "status") || !strcmp(key, "preview")) {
         std::unique_lock<std::mutex> read(status_lock_, std::try_to_lock);
         if (!read)
             return 0;
         return snprintf(out, size, "%s", !strcmp(key, "status") ? status_ : preview_) + 1;
     }
-    if (!strcmp(key, "pad") || !strcmp(key, "apply") || !strcmp(key, "undo"))
+    if (!strcmp(key, "pad") || !strcmp(key, "apply") || !strcmp(key, "undo") ||
+        !strcmp(key, "hum_new_seed"))
         return snprintf(out, size, "0");
     return 0;
 }
@@ -270,14 +479,22 @@ Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
     if (action == apply) {
         const auto &project = next.project;
         const int groove = index_of(selection_);
-        if (groove < 0)
+        const int amount = amount_.load();
+        const int velocity = velocity_.load();
+        const int h_timing = hum_timing_.load();
+        const int h_vel = hum_velocity_.load();
+        if (groove < 0 && (amount > 0 || velocity > 0))
             throw std::runtime_error("Pick a groove. The saved file is missing.");
         if (project.selected_row < 0 || project.selected_row >= project.rows)
             throw std::runtime_error("Select Main or a Clip Matrix slot.");
         EditOptions options;
         options.row = project.selected_row;
-        options.amount = static_cast<uint16_t>(amount_.load());
-        options.velocity = static_cast<unsigned>(velocity_.load());
+        options.amount = static_cast<uint16_t>(amount);
+        options.velocity = static_cast<unsigned>(velocity);
+        options.humanise_timing = static_cast<uint16_t>(h_timing);
+        options.humanise_velocity = static_cast<uint16_t>(h_vel);
+        options.humanise_seed = static_cast<uint32_t>(hum_seed_.load());
+        options.humanise_tight_downbeats = hum_tight_.load() != 0;
         int target = target_;
         if (target == last_target) {
             options.all = true;
@@ -290,6 +507,15 @@ Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
             options.tracks.insert(target == 0 ? project.selected_column : target - 1);
         }
 
+        GrooveTemplate neutral{};
+        neutral.bars = 1;
+        neutral.resolution = 16;
+        for (unsigned i = 0; i < 16; ++i) {
+            neutral.slots[i].velocity_pct = 100;
+            neutral.slots[i].length_pct = 100;
+        }
+        const GrooveTemplate *pattern = groove >= 0 ? preset(groove).pattern : &neutral;
+
         size_t hit_count = 0;
         int earliest = 0, latest = 0;
         auto preview = [&](const Clip &, const Notes &before, const Notes &after) {
@@ -301,13 +527,20 @@ Preparation Plugin::prepare(Bridge &bridge, Action action, uint32_t revision) {
                              before[i].length != after[i].length;
             }
         };
-        next.changes = plan_edits(bridge, project, options, *preset(groove).pattern, preview);
+        next.changes = plan_edits(bridge, project, options, *pattern, preview);
         if (next.changes.empty()) {
             status("No notes would change");
             return {};
         }
-        snprintf(next.preview.data(), next.preview.size(), "Row %d | %zu clips | %zu notes | %+d to %+d ticks",
-                 project.selected_row, next.changes.size(), hit_count, earliest, latest);
+        if (next.changes.size() == 1) {
+            snprintf(next.preview.data(), next.preview.size(),
+                     "Preview: %zu notes on Track %d (Row %d), %+d..%+dt",
+                     hit_count, next.changes[0].clip.column + 1, project.selected_row, earliest, latest);
+        } else {
+            snprintf(next.preview.data(), next.preview.size(),
+                     "Preview: %zu notes in %zu clips (Row %d), %+d..%+dt",
+                     hit_count, next.changes.size(), project.selected_row, earliest, latest);
+        }
         status("Preview", next.preview.data());
     } else {
         status("Undo preview");
@@ -420,10 +653,6 @@ extern "C" const mpc_engine_t *mpc_engine(void) {
     return &engine;
 }
 
-// The wrapper declares this as optional. Mach-O still needs a definition for
-// its weak reference when linking the same wrapper for offline host tests.
-#ifdef __APPLE__
-extern "C" int mpc_engine_changed(void *, char *, int) {
-    return 0;
+extern "C" int mpc_engine_changed(void *instance, char *key, int len) {
+    return instance ? static_cast<Plugin *>(instance)->poll_changed(key, len) : 0;
 }
-#endif

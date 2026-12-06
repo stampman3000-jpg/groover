@@ -8,8 +8,10 @@
   "so": "groove.so",
   "params": "params.json",
   "layout": "layout.conf",
+  "skin_post": "skin_post.py",
   "defines": {
     "MODULE_SUBDIR": "\".\"",
-    "PARAM_TEXT_MAX": 80
+    "PARAM_TEXT_MAX": 128,
+    "HAS_LFO_BPM": 1
   }
 }

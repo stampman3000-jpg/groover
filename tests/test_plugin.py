@@ -18,10 +18,9 @@ from test_cli import FakeBridge
 
 PLUGIN = Path(sys.argv.pop(1)).resolve()
 ROOT = Path(__file__).resolve().parents[1]
-PARAMS = {
-    param["key"]: i for i, param in
-    enumerate(json.loads((ROOT / "vst" / "params.json").read_text())["params"])
-}
+PARAM_DEFS = json.loads((ROOT / "vst" / "params.json").read_text())["params"]
+PARAMS = {param["key"]: i for i, param in enumerate(PARAM_DEFS)}
+GROOVE_MAX = PARAM_DEFS[PARAMS["groove"]]["max"]
 PTR = ct.c_void_p
 INT = ct.c_int32
 FLOAT = ct.c_float
@@ -132,9 +131,11 @@ class PluginTest(unittest.TestCase):
     def writes(self):
         return [line for line in self.server.log if line[0] in ("SET_LEN", "REPLACE")]
 
-    def write_groove(self, file, name):
+    def write_groove(self, file, name, category=None):
         data = json.loads((ROOT / "grooves" / "swing-62.json").read_text())
         data["name"] = name
+        if category is not None:
+            data["category"] = category
         data["slots"][1].update(offset_ticks=31, velocity_pct=60)
         (self.grooves / file).write_text(json.dumps(data))
 
@@ -143,7 +144,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(host.fx.contents.params, len(PARAMS))
         self.assertEqual((host.fx.contents.inputs, host.fx.contents.outputs, host.fx.contents.delay), (2, 2, 0))
         chunk = host.save()
-        for key in ("apply", "undo"):
+        for key in ("apply", "undo", "hum_new_seed"):
             index = PARAMS[key]
             self.assertEqual(host.dispatch(26, index), 0)
             self.assertEqual(host.dispatch(0x7F01, index), 1)
@@ -193,7 +194,7 @@ class PluginTest(unittest.TestCase):
         self.write_groove("20-pocket.json", "User pocket")
         host = self.open()
         self.assertIn("1 user grooves, 1 skipped", host.display("status"))
-        host.set("groove", 11 / 42)
+        host.set("groove", 11 / GROOVE_MAX)
         self.assertEqual(host.display("groove"), "User pocket")
         chunk = host.save()
         host.close()
@@ -202,7 +203,7 @@ class PluginTest(unittest.TestCase):
         host = self.open()
         host.load(chunk)
         self.assertEqual(host.display("groove"), "User pocket")
-        self.assertAlmostEqual(host.get("groove"), 12 / 42)
+        self.assertAlmostEqual(host.get("groove"), 12 / GROOVE_MAX)
 
         host.set("amount", 0)
         host.tap("apply")
@@ -217,7 +218,7 @@ class PluginTest(unittest.TestCase):
         self.server.selected = (0, 1)
         host = self.open()
         host.set("target", 3 / 10)
-        host.set("groove", 9 / 42)  # Swing 62
+        host.set("groove", 9 / GROOVE_MAX)  # Swing 62
         host.set("velocity", 0)
         before = copy.deepcopy(self.server.clips)
         host.tap("apply")
@@ -228,6 +229,74 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(self.server.clips[2, 1], (2880, 0, [(778, 55, 70, 80, 100)]))
         for target in before.keys() - {(2, 1)}:
             self.assertEqual(self.server.clips[target], before[target])
+
+    def test_category_grouping_and_missing_category_defaults_to_other_user(self):
+        self.write_groove("01-jazz.json", "Blue Note", category="Jazz")
+        self.write_groove("02-funk.json", "JB Pocket", category="Funk")
+        self.write_groove("03-plain.json", "Plain User")
+        host = self.open()
+
+        # Default category Other/User holds grooves without a category field
+        self.assertEqual(host.display("category"), "Other/User")
+        host.set("groove", 11 / GROOVE_MAX)
+        self.assertEqual(host.display("groove"), "Plain User")
+
+        # Switching to Jazz selects the Jazz groove
+        host.set("category", 2 / 6)  # Jazz
+        self.assertEqual(host.display("category"), "Jazz")
+        self.assertEqual(host.display("groove"), "Blue Note")
+
+        # Switching to Funk selects the Funk groove
+        host.set("category", 5 / 6)  # Funk
+        self.assertEqual(host.display("category"), "Funk")
+        self.assertEqual(host.display("groove"), "JB Pocket")
+
+        # Empty category (African = 4) reports empty cleanly
+        host.set("category", 4 / 6)
+        self.assertEqual(host.display("groove"), "Empty (0 grooves)")
+
+    def test_humaniser_determinism_and_single_undo_after_groove_plus_humanise(self):
+        host = self.open()
+        before = copy.deepcopy(self.server.clips)
+
+        # Configure Groove (Swing 62 at 100%) + Humaniser (12t, 20%, seed 42, tight on)
+        host.set("groove", 9 / GROOVE_MAX)
+        host.set("amount", 100 / 200)
+        host.set("velocity", 100 / 100)
+        host.set("hum_timing", 12 / 60)
+        host.set("hum_velocity", 20 / 100)
+        host.set("hum_seed", (42 - 1) / 998)
+        host.set("hum_tight", 1)
+        self.assertIn("12t (", host.display("hum_timing"))
+        self.assertIn("ms)", host.display("hum_timing"))
+
+        host.tap("apply")
+        self.wait_status(host, "Tap Apply again")
+        self.assertIn("Preview:", host.display("preview"))
+        host.tap("apply")
+        self.wait_status(host, "Applied to 1 clips")
+        first_run = copy.deepcopy(self.server.clips)
+        self.assertNotEqual(first_run, before)
+
+        # Single Undo restores original notes before both Groove and Humaniser
+        host.tap("undo")
+        self.wait_status(host, "Tap Undo again")
+        host.tap("undo")
+        self.wait_status(host, "Restored 1 clips")
+        self.assertEqual(self.server.clips, before)
+
+        # Re-applying with the same seed reproduces the exact same result
+        host.tap("apply")
+        self.wait_status(host, "Tap Apply again")
+        host.tap("apply")
+        self.wait_status(host, "Applied to 1 clips")
+        self.assertEqual(self.server.clips, first_run)
+
+        # New Seed button changes hum_seed
+        old_seed = host.get("hum_seed")
+        host.tap("hum_new_seed")
+        host.audio()
+        self.assertNotEqual(host.get("hum_seed"), old_seed)
 
     def test_changed_project_after_preview_leaves_clips_alone(self):
         host = self.open()

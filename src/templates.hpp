@@ -9,6 +9,7 @@
 struct UserGroove {
     std::filesystem::path file;
     std::string name;
+    std::string category;
     GrooveTemplate pattern;
 };
 
