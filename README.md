@@ -1,25 +1,33 @@
 # Groover 1.1.0
 
-Groover bakes groove templates into your MPC note clips. Pick a groove, tap Apply, and it rewrites the notes on your chosen track through the free [Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge/releases/latest) addin (required); Undo restores them. It is not a realtime groove effect.
+Bake a drummer’s timing and accents into your MPC note clips, then bring the original feel back with Undo.
 
-> **Groover needs the free [MPC Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge/releases/latest) addin (1.4.0 or later)** and a rooted MPC. Groover asks Clip Bridge to rewrite your clips, so install Clip Bridge first. Without it, Groover can browse grooves but can't apply them.
+![Groover's groove, humaniser and target controls](screenshots/groover.png)
 
-The first listen test targets a Gen 1 MPC One on MPC OS 3.10.1.12.
+Pick from 47 factory grooves or bring your own, mix in humanised timing and velocity, and preview the changes before applying them. Groover writes those edits into the selected Main or Clip Matrix row through MPC Clip Bridge. The insert passes audio through at full float precision.
 
-## Install Clip Bridge first
+## Install
 
-Groover edits note clips through **MPC Clip Bridge 1.4.0+** (`/run/mpc-ext.sock`). [Download Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge/releases/latest) and follow its README. Install and enable Clip Bridge on your rooted MPC before using Groover. If Clip Bridge is not running, Groover loads normally for browsing templates, shows `Groover needs Clip Bridge 1.4+ to edit clips - see README`, and disables **Apply** and **Undo** until the bridge is available.
+Groover needs **MPC Clip Bridge 1.4.0 or later** on an MPC with Developer Mode root SSH and a supported bridge profile. Install the bridge first so **Apply** and **Undo** are available. [Clip Bridge install guide](https://github.com/stampman3000-jpg/mpc-clip-bridge#install)
+
+Install Groover from the OpenMPC Plugin Manager or get the **1.1.0** archive. For a manual install on MPC OS 3.10.1 or later, turn on **Enable Enhancements** and **External Plugin Support** in **Preferences → Enhancements**. Copy `portable/Stampman3000 - VST - Groover` into `VST2 Plugins` at the root of your drive and open Groover as an insert. [Groover catalogue page](https://open-mpc.github.io/p/groover.html) · [Plugin Manager setup](https://open-mpc.github.io/install.html) · [Groover 1.1.0](https://github.com/stampman3000-jpg/groover/releases/tag/v1.1.0)
+
+- **Gen1** uses `Groover-1.1.0-mpc-armv7.zip`.
+- **Gen2** uses `Groover-1.1.0-mpc-aarch64.zip`.
+
+### Compatibility
+
+The 1.1.0 release was tested on a Gen1 **MPC One running MPC OS 3.10.1.12**. Gen2 is packaged and hardware testing is pending. Applying a groove requires a Clip Bridge profile that matches the running firmware. [1.1.0 hardware notes](https://github.com/stampman3000-jpg/groover/releases/tag/v1.1.0) · [Clip Bridge profiles](https://github.com/stampman3000-jpg/mpc-clip-bridge#supported-builds)
 
 ## Play with a groove on the MPC
 
-1. Unzip the archive for your device (`Groover-1.1.0-mpc-armv7.zip` for Gen 1, `Groover-1.1.0-mpc-aarch64.zip` for Gen 2). Copy the whole `Stampman3000 - VST - Groover` folder from `portable/` into `VST2 Plugins` at the root of the drive. Use armv7 for the original MPC One and aarch64 for Gen 2.
-2. Open a scratch project with a drum pattern. Add Groover as an insert. Pick a **Category** (`Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`, `Other/User`, plus any subfolders you create in `Groover/`) and then a **Groove** within it (for example **Swing 58%**). Q-Links are arranged in four spatially aligned columns:
+1. Open a scratch project with a drum pattern. Add Groover as an insert. Pick a **Category** (`Swing`, `Shuffle`, `Jazz`, `Hip Hop`, `African`, `Funk`, `Other/User`, plus any subfolders you create in `Groover/`) and then a **Groove** within it (for example **Swing 58%**). Q-Links are arranged in four columns.
    - **Col 1**: Category, Groove, Rescan
    - **Col 2**: Amount, Velocity, Quantize, Base
    - **Col 3**: Timing (Humaniser), Vel % (Humaniser), Seed, Tight Beats
    - **Col 4**: Target, Apply, Undo
-3. Set **Target** to **Selected**, a live project track by name (for example `3: Digifex` — populated from Clip Bridge, skipping audio tracks, and verified against track reorders before writing), or **All**. When Clip Bridge is offline, Target falls back to the fixed `Track 1`–`Track 8` / `Tracks 1–8` / `All` list. Groover works on the currently selected Main or Clip Matrix row and shows that row in the preview.
-4. Set **Amount** to 100%, **Velocity** to 0%, **Quantize** to 0% (or 100% to pull loose notes straight before applying the groove), and **Base** to **Auto** for the first listen. Tap **Apply**, read the preview line, then tap **Apply** again when prompted. The preview shows the affected track/clips, note count, and timing shift range in ticks. **Undo** asks for the same deliberate second tap.
+2. Set **Target** to **Selected**, a live project track by name (for example `3: Digifex` — populated from Clip Bridge, skipping audio tracks, and verified against track reorders before writing), or **All**. When Clip Bridge is offline, Target falls back to the fixed `Track 1`–`Track 8` / `Tracks 1–8` / `All` list. Groover works on the currently selected Main or Clip Matrix row and shows that row in the preview.
+3. Set **Amount** to 100%, **Velocity** to 0%, **Quantize** to 0% (or 100% to pull loose notes straight before applying the groove), and **Base** to **Auto** for the first listen. Tap **Apply**, read the preview line, then tap **Apply** again when prompted. The preview shows the affected track/clips, note count, and timing shift range in ticks. **Undo** asks for the same deliberate second tap.
 
 On the plugin, **Amount** sets timing and gate depth from 0–200% and **Velocity** independently sets how much of the accents to apply from 0–100% (try Amount 0% with Velocity 100% to apply accents to the existing rhythm). **Base** (`Auto`, `1/4`, `1/8`, `1/8T`, `1/16`, `1/16T`, `1/32`) chooses the grid resolution notes snap/match against — `Auto` uses the groove's own native grid (or `"base"` stored in JSON/`.agr`). When **Base** differs from the groove's native grid (for example applying a 16th groove at `1/8` or `1/16T`), Groover linearly resamples the groove's step offsets and velocities across the cycle so the feel transfers cleanly without jumping. **Quantize** (`0–100%`) pulls notes toward the chosen **Base** grid *before* the groove is applied (`100%` = straight then grooved, `0%` = groove added on top of played timing). Processing order is always **Quantize → Groove (Amount) → Velocity → Humaniser**, and one **Undo** restores the originals.
 
@@ -50,19 +58,20 @@ Build with Make, a C11 and C++17 toolchain, and Python 3.9 or later. Put a `mpc-
 ```sh
 make all bridge-client
 export PATH="$PWD/build:$PATH"
+MPC_HOST=mpc.example  # Set this to your MPC host name or address.
 
 groove list
 groove-extract drums.wav --bpm 92 --bars 2 -o pocket.json
-groove --ssh root@192.168.2.2 dry-run swing-58 --amount 75 --tracks 1,3
-groove --ssh root@192.168.2.2 apply swing-58 --amount 75 --tracks 1,3
-groove --ssh root@192.168.2.2 undo
+groove --ssh "root@$MPC_HOST" dry-run swing-58 --amount 75 --tracks 1,3
+groove --ssh "root@$MPC_HOST" apply swing-58 --amount 75 --tracks 1,3
+groove --ssh "root@$MPC_HOST" undo
 ```
 
 The MPC needs a running Clip Bridge and an open project with notes on the selected tracks. Pick tracks with notes in your own project for the first audition. The SSH option uses an authenticated OpenSSH connection with Unix socket forwarding enabled. It gives the Mac `mpc-clip-ctl` access to the MPC bridge through a private forwarded socket. Set up the host key and SSH key or agent before trying these commands.
 
 ```sh
-groove --ssh root@192.168.2.2 dry-run ./pocket.json --all --row 1 --keep-feel
-groove --ssh root@192.168.2.2 apply ./pocket.json --all --row 1 --keep-feel
+groove --ssh "root@$MPC_HOST" dry-run ./pocket.json --all --row 1 --keep-feel
+groove --ssh "root@$MPC_HOST" apply ./pocket.json --all --row 1 --keep-feel
 ```
 
 Track numbers start at 1. Row 0 is Main in the current sequence. Row 1 is the first Clip Matrix row. `--all` targets the populated note clips in that row and skips audio tracks. Keep the sequence selected and leave its notes alone while a Groove edit is running.
@@ -104,7 +113,7 @@ With no `--bpm`, Groove estimates tempo from loop duration and bar count and sco
 
 ```sh
 groove-extract drums.wav --bpm 92 --bars 2 --resolution 16 -o drums.json
-groove --ssh root@192.168.2.2 dry-run ./drums.json --all --amount 60
+groove --ssh "root@$MPC_HOST" dry-run ./drums.json --all --amount 60
 ```
 
 Use `--downbeat-ms` for a fixed downbeat and `--strong-onset` to adjust which hits count as strong. `--timing-weight 0` gives hits equal timing weight. `--drift-warning-pct`, `--no-drift-fit`, `--min-confidence`, and `--ambiguity-margin` tune the tempo decisions. Run `groove-extract --help` for the ranges. Reports go to stderr, and template JSON goes to stdout or `-o`.
@@ -134,12 +143,22 @@ Grooves repeat every 1, 2 or 4 bars at 8, 16 or 32 slots per bar. The `slots` ar
 
 Save templates in `GROOVE_DIR`, `$XDG_DATA_HOME/mpc-groove/grooves` or `~/.local/share/mpc-groove/grooves` to list and load them by filename stem. An explicit file path can load any template. The JSON files in [`grooves/`](grooves/) are the source for the compiled presets. A groove may include `category`, `source`, and `credit`. Without `category`, it loads as `other`. The words are `swing`, `shuffle`, `jazz`, `hiphop`, `african`, `funk`, and `other`.
 
-The factory list is grouped in that order. It keeps the original 11 presets, adds 32 templates summarised from the [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) (Google LLC, CC BY 4.0), and adds a few research sketches. The dataset is not in this repository. Names, feel notes, and credits are in [docs/GROOVE-LIBRARY.md](docs/GROOVE-LIBRARY.md). The groove knob runs from 0 to 99 so the factory list and up to 32 user grooves still fit.
+The factory list keeps the original 11 presets, adds 32 templates summarised from the Groove MIDI Dataset (Google LLC, CC BY 4.0), and adds a few research sketches. [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) · [Factory grooves and feel notes](docs/GROOVE-LIBRARY.md)
 
-## Tests and licence
+## Tests
 
 `make test OPEN_MPC=../open-mpc` runs the C engine, WAV, CLI, and actual VST2 entry point tests. The socket tests run offline against a fake bridge. With the bridge sources present, Make builds the real `mpc-clip-ctl` and runs the bridge protocol tests. The test-only client covers the standalone case. `make droplet-test` executes the native app's extraction path with a sample WAV and a scratch folder, then verifies the bundle signature.
 
-See the [plugin design](docs/PLUGIN-PLAN.md) for the UI, worker, and live capture plan, and [NOTICE](NOTICE) for Groove MIDI Dataset (CC BY 4.0) attribution. Groover is under the [MIT licence](LICENSE). The C++ code uses [JSON for Modern C++ 3.12.0](third_party/nlohmann/LICENSE.MIT). The plugin builds against the [MIT Open MPC wrapper](vst/OPEN-MPC-LICENSE.txt).
+See the UI, worker and live capture plan in [Plugin design](docs/PLUGIN-PLAN.md).
 
-☕ If this saves you time, you can [buy me a coffee](https://paypal.me/johnnybarter1).
+## Credits
+
+Groover is by Stampman3000 under the MIT licence. Factory groove credits include the Groove MIDI Dataset (CC BY 4.0), and the plugin uses the Open MPC wrapper and JSON for Modern C++. [Attribution](NOTICE) · [Groover licence](LICENSE) · [Open MPC wrapper licence](vst/OPEN-MPC-LICENSE.txt) · [JSON for Modern C++ licence](third_party/nlohmann/LICENSE.MIT)
+
+If Groover puts your notes in the pocket, you can [buy me a coffee](https://paypal.me/johnnybarter1).
+
+## More from Stampman3000
+
+- **Instruments** — [Twenty](https://github.com/stampman3000-jpg/twenty) ([catalogue](https://open-mpc.github.io/p/twenty.html)), [Phase](https://github.com/stampman3000-jpg/phase) ([catalogue](https://open-mpc.github.io/p/phase.html)), [OP3000](https://github.com/stampman3000-jpg/op3000) ([catalogue](https://open-mpc.github.io/p/op3000.html)), [Sidboy](https://github.com/stampman3000-jpg/sidboy) ([catalogue](https://open-mpc.github.io/p/sidboy.html)), [Resonator](https://github.com/stampman3000-jpg/mpc-resonator) ([catalogue](https://open-mpc.github.io/p/resonator.html))
+- **Effects and recording** — [Twenty FX](https://github.com/stampman3000-jpg/twenty) ([catalogue](https://open-mpc.github.io/p/twenty-fx.html)), [Voxman](https://github.com/stampman3000-jpg/voxman) ([catalogue](https://open-mpc.github.io/p/voxman.html)), [Voxboy](https://github.com/stampman3000-jpg/voxman) ([catalogue](https://open-mpc.github.io/p/voxboy.html)), [Tributary](https://github.com/stampman3000-jpg/mpc-tributary) ([catalogue](https://open-mpc.github.io/p/tributary.html)), [Stream](https://github.com/stampman3000-jpg/mpc-stream) ([catalogue](https://open-mpc.github.io/p/stream.html)), [Recorder](https://github.com/stampman3000-jpg/mpc-recorder) ([catalogue](https://open-mpc.github.io/p/recorder.html))
+- **Sequencing and clips** — [TrackBoy](https://github.com/stampman3000-jpg/trackboy) ([catalogue](https://open-mpc.github.io/p/trackboy.html)), [MPC Clip Bridge](https://github.com/stampman3000-jpg/mpc-clip-bridge) ([catalogue](https://open-mpc.github.io/p/clip-bridge.html))

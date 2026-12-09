@@ -1,6 +1,6 @@
 # Groover
 
-Groover 1.1.0 applies repeating microtiming and velocity templates (plus Gaussian humanisation) to MPC note clips through the public MPC Clip Bridge. The native C engine is shared by the Mac/MPC CLI and the MPC insert.
+Groover applies repeating microtiming and velocity templates and Gaussian humanisation to MPC note clips. Clip editing needs the public MPC Clip Bridge 1.4.0 or later. The Mac/MPC CLI and the insert share the native C engine.
 
 ## Map
 
@@ -19,8 +19,15 @@ Groover 1.1.0 applies repeating microtiming and velocity templates (plus Gaussia
 - Keep bridge coverage for unequal lengths, Main sequence-following mode, probability, epoch changes and interrupted multi-track operations. A successful apply always needs readback.
 - Apply and Undo report zero and stay out of session chunks. Chunk restore, option changes, or expired previews revoke confirmation. Keep the VST cold-load, confirm and restore tests green.
 
+## Packaging and releases
+
+- Before packaging, check the staged `Plugin Skins/browser_images/soundsmode.png` for a current 270 × 110 PNG. Generate and commit a matching tile change if the tile is missing or stale. Verify it in both zips. Save tile-only changes for the next release that needs them.
+- `make candidate` stages the folder-only deploy zips under `dist/`. Each has the plugin folder at the archive root. Use `file32` only for Gen1 and `file64` only for Gen2, with numeric `X.Y.Z` and the existing four-character identity `Grv1`. Exclude `.sh` files and `.DS_Store`.
+- For the catalogue zips, use Open MPC's `tools/release.py` for each `build/<arch>/plugin/groover.so` with the generated `vst/build/skin/Stampman3000 - VST - Groover` skin and `vst/build/pluginlist-entry.xml`. Use `groover` as the catalogue ID. Check both archives with `tools/catalog_check.py --catalog` and check that the package documents the Clip Bridge requirement. Use `pluginList-arm-64bit` for Gen2 legacy registration. [Open MPC release guide](https://open-mpc.github.io/workflow.html)
+- Keep source and build flags public. When authorised, tag the exact commit used to build both architectures. Publish fixes under a new version beside the existing archives.
+
 ## Rules
 
-- Builds, tests, local edits, local commits, local Docker and read-only SSH probes are preapproved. Ask Johnny before MPC writes, SCP, deployment, addin installation, pushes, remotes, releases, PRs or public changes.
-- Use the Stampman3000 commit identity from the global instructions. Keep personal details, binaries, generated WAVs, bridge snapshots, build outputs and release archives out of git.
+- Run builds, tests, local edits, local commits and local Docker without asking. Ask Johnny before any MPC access, pushes, remote changes, tags, releases, PRs or public changes.
+- Commit as `Stampman3000 <stampman3000@gmail.com>`. Keep personal details, LAN IPs, binaries, generated WAVs, bridge snapshots, build outputs and release archives out of git.
 - Treat the bridge, TrackBoy, Recorder, Tributary and Open MPC checkouts as read-only references. Use the public bridge checkout for tests. Keep this repo standalone and MIT-licensed.
